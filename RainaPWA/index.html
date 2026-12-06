@@ -20,21 +20,12 @@
         <span class="brand-dot"></span>
         <h1>Raina 助理</h1>
       </div>
-      <span class="privacy-badge">🔒 全离线 v2.0</span>
+      <span class="privacy-badge">🔒 全离线 v2.1</span>
     </header>
 
     <main class="main-content">
       <!-- Tab 1: 今日总览 -->
       <section id="tab-today" class="tab-view active">
-        <!-- 首页顶部超大号语音输入入口（确保一眼看到） -->
-        <button id="btnHeroVoice" class="hero-voice-card" type="button">
-          <div class="hero-voice-icon">🎙️</div>
-          <div class="hero-voice-text">
-            <strong>点这里语音输入 / 变更日程</strong>
-            <small>支持“五分钟后拿外卖”、“推迟10分钟”、“今天吃了…”</small>
-          </div>
-        </button>
-
         <!-- 睡眠 + 8h 进食窗双卡片 -->
         <div class="grid-2">
           <div class="card stat-card" id="cardMorningTrigger">
@@ -49,13 +40,13 @@
           </div>
         </div>
 
-        <!-- 仅工作日显示：下班与洗澡卡片（周末自动隐藏，不打扰） -->
+        <!-- 仅工作日显示：18点前“努力搬砖中”，18点后“下班了吗” -->
         <div id="workOffCard" class="card row-between">
           <div>
-            <div class="card-title">💼 下班与洗漱提醒</div>
-            <div id="workOffStatus" class="item-sub">工作日 21:00 开始询问下班，下班后 40 分钟提醒洗澡</div>
+            <div id="workOffTitle" class="card-title">🧱 努力搬砖中</div>
+            <div id="workOffStatus" class="item-sub">认真搬砖也要记得多喝水哦，18 点后再来等下班～</div>
           </div>
-          <button id="btnWorkOffNow" class="btn-primary">我下班了</button>
+          <button id="btnWorkOffNow" class="btn-primary">喝水打卡 💧</button>
         </div>
 
         <!-- 今日日程 -->
@@ -221,6 +212,10 @@
             <input type="number" id="setEatingHours" min="4" max="16" class="input-box small-num" />
           </label>
           <label class="field-row">
+            <span>默认日程时长（分钟）</span>
+            <input type="number" id="setDefaultDuration" min="5" max="240" step="5" class="input-box small-num" />
+          </label>
+          <label class="field-row">
             <span>下班后洗澡提醒（分钟）</span>
             <input type="number" id="setShowerDelay" min="10" max="120" class="input-box small-num" />
           </label>
@@ -339,7 +334,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./nlu.js?v=2.0"></script>
-  <script src="./app.js?v=2.0"></script>
+  <script src="./nlu.js?v=2.1"></script>
+  <script src="./app.js?v=2.1"></script>
 </body>
 </html>

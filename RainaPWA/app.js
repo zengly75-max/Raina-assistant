@@ -18,6 +18,7 @@
     dailyCalorieMin: 1300,
     dailyCalorieMax: 1400,
     eatingWindowHours: 8,
+    defaultDurationMinutes: 30,
     showerDelayMinutes: 40
   };
 
@@ -179,11 +180,27 @@
 
   // MARK: - 统一交互式提醒弹窗（带：即刻执行 + 推迟按键）
 
-  function openActionModal({ title, body, extraHTML = "", buttons = [] }) {
+  function openActionModal({ title, body, extraHTML = "", buttons = [], customPostpone = null }) {
     document.getElementById("actionModalTitle").textContent = title;
     document.getElementById("actionModalBody").textContent = body;
     const extraEl = document.getElementById("actionModalExtra");
     extraEl.innerHTML = extraHTML;
+
+    if (customPostpone) {
+      const box = document.createElement("div");
+      box.className = "row-gap";
+      box.innerHTML = `
+        <input type="number" id="customPostponeMins" min="1" max="360" value="${customPostpone.defaultMinutes || 15}" class="input-box small-num" />
+        <span class="item-sub">分钟后</span>
+        <button type="button" id="btnCustomPostpone" class="btn-secondary flex-1">⏰ 自定义推迟</button>
+      `;
+      extraEl.appendChild(box);
+      box.querySelector("#btnCustomPostpone").addEventListener("click", () => {
+        const mins = Math.max(1, parseInt(box.querySelector("#customPostponeMins").value || "15", 10));
+        closeActionModal();
+        customPostpone.onPostpone(mins);
+      });
+    }
 
     const btnWrap = document.getElementById("actionModalButtons");
     btnWrap.innerHTML = "";
@@ -237,6 +254,13 @@
           <input type="time" id="modalFirstMealTime" value="${defaultTime}" class="input-box" />
         </label>
       `,
+      customPostpone: {
+        defaultMinutes: 20,
+        onPostpone: mins => {
+          showToast(`好哒，${mins} 分钟后再提醒你确认进食起点~`);
+          setTimeout(() => showMorningGreetingModal(true), mins * 60 * 1000);
+        }
+      },
       buttons: [
         {
           label: "✅ 确认进食起点（即刻安排 8h 窗）",
@@ -252,14 +276,6 @@
             renderAll();
             const dl = getEatingWindowDeadline(todayKey);
             showToast(`已设进食起点 ${val}，8小时进食窗截止 ${toTimeStr(dl)}`, 3800);
-          }
-        },
-        {
-          label: "⏰ 推迟 30 分钟再问我",
-          className: "btn-secondary",
-          onClick: () => {
-            showToast("好哒，30 分钟后再提醒你确认进食起点~");
-            setTimeout(() => showMorningGreetingModal(true), 30 * 60 * 1000);
           }
         },
         {
@@ -379,6 +395,18 @@
     openActionModal({
       title: "🛁 宝贝，该去洗澡啦 · 今日男友风晚报",
       body: generateBoyfriendEveningReport(),
+      customPostpone: {
+        defaultMinutes: 15,
+        onPostpone: mins => {
+          if (state.workOffRecords[todayKey]) {
+            state.workOffRecords[todayKey].showerISO = new Date(Date.now() + mins * 60000).toISOString();
+            saveState();
+            renderAll();
+          }
+          showToast(`好吧再让你放松 ${mins} 分钟，等下准时来催你去洗澡~`, 3500);
+          setTimeout(() => showBathAndEveningReportModal(), mins * 60 * 1000);
+        }
+      },
       buttons: [
         {
           label: "✅ 现在就去洗澡（即刻执行）",
@@ -390,32 +418,6 @@
               renderAll();
             }
             showToast("乖～洗完澡吹干头发早点睡哦 💛", 3500);
-          }
-        },
-        {
-          label: "⏰ 推迟 15 分钟再催我",
-          className: "btn-secondary",
-          onClick: () => {
-            if (state.workOffRecords[todayKey]) {
-              state.workOffRecords[todayKey].showerISO = new Date(Date.now() + 15 * 60000).toISOString();
-              saveState();
-              renderAll();
-            }
-            showToast("好吧再让你瘫 15 分钟，等下准时来抓你去洗澡~", 3500);
-            setTimeout(() => showBathAndEveningReportModal(), 15 * 60 * 1000);
-          }
-        },
-        {
-          label: "⏰ 推迟 30 分钟",
-          className: "chip-btn",
-          onClick: () => {
-            if (state.workOffRecords[todayKey]) {
-              state.workOffRecords[todayKey].showerISO = new Date(Date.now() + 30 * 60000).toISOString();
-              saveState();
-              renderAll();
-            }
-            showToast("已推迟 30 分钟，别玩手机太久哦~", 3500);
-            setTimeout(() => showBathAndEveningReportModal(), 30 * 60 * 1000);
           }
         }
       ]
@@ -430,6 +432,10 @@
       body: leadMinutes > 0
         ? `距离「${item.title}」还有 ${leadMinutes} 分钟（${toTimeStr(item.startISO)} 开始），准备好了吗？`
         : `「${item.title}」现在开始啦！`,
+      customPostpone: {
+        defaultMinutes: 15,
+        onPostpone: mins => postponeScheduleByMs(item, mins * 60000)
+      },
       buttons: [
         {
           label: "✅ 即刻执行（标记已完成）",
@@ -442,14 +448,9 @@
           }
         },
         {
-          label: "⏰ 推迟 10 分钟",
+          label: "⏰ 快捷推迟 10 分钟",
           className: "btn-secondary",
           onClick: () => postponeScheduleByMs(item, 10 * 60000)
-        },
-        {
-          label: "⏰ 推迟 30 分钟",
-          className: "chip-btn",
-          onClick: () => postponeScheduleByMs(item, 30 * 60000)
         }
       ]
     });
@@ -692,7 +693,7 @@
   // MARK: - 语音指令处理
 
   function executeCommand(rawText) {
-    const intent = window.RainaNLU.parseVoiceCommand(rawText);
+    const intent = window.RainaNLU.parseVoiceCommand(rawText, new Date(), state.settings.defaultDurationMinutes || 30);
     let reply = "";
 
     switch (intent.type) {
@@ -965,17 +966,31 @@
     document.getElementById("todayEatingMain").textContent = deadline ? `截止 ${toTimeStr(deadline)}` : "未设起点";
     document.getElementById("todayEatingSub").textContent = `今日约 ${intake} / ${state.settings.dailyCalorieMin}-${state.settings.dailyCalorieMax} 大卡`;
 
-    // 周末隐藏下班卡片，工作日正常显示
+    // 周末隐藏；工作日 18:00 前显示“努力搬砖中”，18:00 后改为“下班了吗”
     const workOffCard = document.getElementById("workOffCard");
     if (isWeekendDate(today)) {
       workOffCard.classList.add("hidden");
     } else {
       workOffCard.classList.remove("hidden");
+      const curHour = today.getHours();
+      const titleEl = document.getElementById("workOffTitle");
+      const statusEl = document.getElementById("workOffStatus");
+      const btnEl = document.getElementById("btnWorkOffNow");
       const workOff = state.workOffRecords[todayKey];
-      document.getElementById("workOffStatus").textContent = workOff
-        ? `已于 ${toTimeStr(workOff.workOffISO)} 下班 · ${toTimeStr(workOff.showerISO)} 洗澡晚报`
-        : `工作日 21:00 起每小时问下班，下班 ${state.settings.showerDelayMinutes} 分钟后提醒洗澡`;
-      document.getElementById("btnWorkOffNow").textContent = workOff ? "更新下班" : "我下班了";
+
+      if (curHour < 18 && !workOff) {
+        titleEl.textContent = "🧱 努力搬砖中";
+        statusEl.textContent = "认真工作的宝贝最棒啦，记得多喝温水伸伸懒腰，18 点后再来看下班～";
+        btnEl.textContent = "喝水打卡 💧";
+        btnEl.dataset.mode = "water";
+      } else {
+        titleEl.textContent = "💼 辛苦啦，下班了吗？";
+        statusEl.textContent = workOff
+          ? `已于 ${toTimeStr(workOff.workOffISO)} 下班 · ${toTimeStr(workOff.showerISO)} 洗澡晚报`
+          : `21:00 起每小时主动问下班，下班 ${state.settings.showerDelayMinutes} 分钟后喊你洗澡`;
+        btnEl.textContent = workOff ? "更新下班" : "我下班了";
+        btnEl.dataset.mode = "workoff";
+      }
     }
 
     const items = getSchedulesForDate(today);
@@ -1096,6 +1111,7 @@
     document.getElementById("setCalorieMin").value = s.dailyCalorieMin;
     document.getElementById("setCalorieMax").value = s.dailyCalorieMax;
     document.getElementById("setEatingHours").value = s.eatingWindowHours;
+    document.getElementById("setDefaultDuration").value = s.defaultDurationMinutes || 30;
     document.getElementById("setShowerDelay").value = s.showerDelayMinutes;
     document.getElementById("setEnableSchedule").checked = s.enableScheduleReminder;
     document.getElementById("setEnableWakeup").checked = s.enableWakeupMealAsk;
@@ -1119,8 +1135,7 @@
       });
     });
 
-    // 首页超大语音卡片 + 底部常驻语音条
-    document.getElementById("btnHeroVoice").addEventListener("click", () => openVoiceSheet());
+    // 底部常驻唯一超大语音条
     document.getElementById("fabVoice").addEventListener("click", () => openVoiceSheet());
     document.getElementById("cardMorningTrigger").addEventListener("click", () => showMorningGreetingModal(true));
     document.getElementById("btnPreviewBathReport").addEventListener("click", () => showBathAndEveningReportModal());
@@ -1164,8 +1179,13 @@
       }
     });
 
-    // 手动点下班
-    document.getElementById("btnWorkOffNow").addEventListener("click", () => {
+    // 18点前喝水打卡 / 18点后下班打卡
+    document.getElementById("btnWorkOffNow").addEventListener("click", e => {
+      if (e.currentTarget.dataset.mode === "water") {
+        playReminderSound();
+        showToast("💧 咕咚咕咚！喝水打卡成功，继续元气搬砖~");
+        return;
+      }
       const rec = confirmWorkOff(new Date());
       renderAll();
       showToast(`已记录 ${toTimeStr(rec.workOffISO)} 下班，${toTimeStr(rec.showerISO)} 提醒洗澡`);
@@ -1296,6 +1316,7 @@
     bindSetting("setCalorieMin", "dailyCalorieMin", Number);
     bindSetting("setCalorieMax", "dailyCalorieMax", Number);
     bindSetting("setEatingHours", "eatingWindowHours", Number);
+    bindSetting("setDefaultDuration", "defaultDurationMinutes", Number);
     bindSetting("setShowerDelay", "showerDelayMinutes", Number);
     bindSetting("setEnableSchedule", "enableScheduleReminder");
     bindSetting("setEnableWakeup", "enableWakeupMealAsk");

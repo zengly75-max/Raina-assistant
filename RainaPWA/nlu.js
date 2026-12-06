@@ -196,7 +196,7 @@ window.RainaNLU = (() => {
     return t || "待办日程";
   }
 
-  function splitAndParseSchedules(text, referenceDate = new Date()) {
+  function splitAndParseSchedules(text, referenceDate = new Date(), defaultDurationMinutes = 30) {
     // 保护“五分钟之后/半小时以后”不被“之后”误切分
     const protectedText = text
       .replace(/(分钟|分|小时|天)\s*(之后|以后)/g, "$1后")
@@ -211,7 +211,7 @@ window.RainaNLU = (() => {
       if (!parsed) continue;
       if (parsed.hasExplicitDay) inheritedDay = startOfDay(parsed.date);
       const startDate = parsed.date;
-      const endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
+      const endDate = new Date(startDate.getTime() + defaultDurationMinutes * 60 * 1000);
       items.push({
         id: crypto.randomUUID ? crypto.randomUUID() : ("sch-" + Date.now() + "-" + Math.random().toString(16).slice(2)),
         title: cleanTitle(seg, parsed.matched),
@@ -314,7 +314,7 @@ window.RainaNLU = (() => {
     return null;
   }
 
-  function parseVoiceCommand(rawText, referenceDate = new Date()) {
+  function parseVoiceCommand(rawText, referenceDate = new Date(), defaultDurationMinutes = 30) {
     const text = (rawText || "").trim();
     if (!text) return { type: "unknown", rawText };
 
@@ -370,7 +370,7 @@ window.RainaNLU = (() => {
     }
 
     // 5. 长语音自动拆分成多条日程
-    const schedules = splitAndParseSchedules(text, referenceDate);
+    const schedules = splitAndParseSchedules(text, referenceDate, defaultDurationMinutes);
     if (schedules.length > 0) {
       return { type: "create_schedules", items: schedules };
     }
@@ -378,7 +378,7 @@ window.RainaNLU = (() => {
     // 6. 兜底：如果用户直接说了一件待办但没提时间（如“买牛奶”、“交水电费”），自动安排在当前时间 30 分钟后，避免语音白说
     if (text.length >= 2) {
       const fallbackStart = new Date(referenceDate.getTime() + 30 * 60 * 1000);
-      const fallbackEnd = new Date(fallbackStart.getTime() + 60 * 60 * 1000);
+      const fallbackEnd = new Date(fallbackStart.getTime() + defaultDurationMinutes * 60 * 1000);
       return {
         type: "create_schedules",
         items: [{
