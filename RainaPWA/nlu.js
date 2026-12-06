@@ -61,6 +61,7 @@ window.RainaNLU = (() => {
           date: new Date(referenceDate.getTime() + ms),
           hasExplicitDay: true,
           hasExplicitTime: true,
+          isRelativeCountdown: true,
           matched: [relAfterMatch[0]]
         };
       }
@@ -221,7 +222,7 @@ window.RainaNLU = (() => {
         notes: "",
         completed: false,
         reminderModeOverride: null,
-        leadMinutesOverride: null,
+        leadMinutesOverride: parsed.isRelativeCountdown ? 0 : null,
         soundOverride: null,
         allowOverlapConfirmed: false
       });

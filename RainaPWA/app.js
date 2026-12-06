@@ -522,7 +522,14 @@
   function addSchedulesWithConflictCheck(items) {
     let added = 0;
     const addedItems = [];
+    const nowMs = Date.now();
     for (const item of items) {
+      // 双保险：如果日程距离现在不到默认提前时长，自动改为准点提醒（0分钟），避免提醒时间落在过去而不响
+      const minsUntilStart = (new Date(item.startISO).getTime() - nowMs) / 60000;
+      const defLead = defaultLeadMinutesFor(item.startISO);
+      if (item.leadMinutesOverride === null && minsUntilStart > 0 && minsUntilStart <= defLead) {
+        item.leadMinutesOverride = 0;
+      }
       const conflicts = detectConflicts(item);
       if (conflicts.length === 0 || item.allowOverlapConfirmed) {
         state.schedules.push(item);
@@ -1474,7 +1481,7 @@
       setTimeout(() => showMorningGreetingModal(false), 600);
     }
 
-    setInterval(runProactiveCheck, 30000);
+    setInterval(runProactiveCheck, 5000);
     runProactiveCheck();
   });
 })();
