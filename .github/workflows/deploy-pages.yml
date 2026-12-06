@@ -24,13 +24,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare clean site directory
+        run: |
+          mkdir -p _site/icons
+          cp RainaPWA/index.html RainaPWA/styles.css RainaPWA/app.js RainaPWA/nlu.js RainaPWA/manifest.json RainaPWA/sw.js _site/
+          cp -r RainaPWA/icons/* _site/icons/
+          touch _site/.nojekyll
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
-      - name: Upload RainaPWA artifact
+      - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "RainaPWA"
+          path: "_site"
 
       - name: Deploy to GitHub Pages
         id: deployment
