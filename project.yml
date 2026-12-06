@@ -21,6 +21,9 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: RainaApp
+        excludes:
+          - "**/*.entitlements"
+          - "**/Info.plist"
     info:
       path: RainaApp/Info.plist
       properties:

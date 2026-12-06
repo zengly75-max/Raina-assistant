@@ -130,7 +130,7 @@ struct HealthAndDietView: View {
                             .bold()
                             .foregroundStyle(.indigo)
                     }
-                    ForEach(stats.dailyTotals, id: \.date) { item in
+                    ForEach(stats.dailyTotals) { item in
                         HStack {
                             Text(formatDate(item.date))
                                 .font(.caption)

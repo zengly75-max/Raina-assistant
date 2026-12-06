@@ -135,10 +135,22 @@ public struct WorkOffRecord: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// 单日热量汇总项
+public struct DailyCalorieEntry: Identifiable, Equatable, Sendable {
+    public var id: Date { date }
+    public let date: Date
+    public let calories: Int
+
+    public init(date: Date, calories: Int) {
+        self.date = date
+        self.calories = calories
+    }
+}
+
 /// 周热量统计结果
 public struct WeeklyCalorieStats: Equatable, Sendable {
     public let totalCalories: Int
     public let averageDailyCalories: Int
     public let recordedDaysCount: Int
-    public let dailyTotals: [(date: Date, calories: Int)]
+    public let dailyTotals: [DailyCalorieEntry]
 }

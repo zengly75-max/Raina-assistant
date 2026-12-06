@@ -136,7 +136,7 @@ public final class NutritionAndCalorieEngine {
     /// 查询最近 7 天（含今天）的周总热量与日均热量
     public func weeklyStats(endingAt endDate: Date = Date()) -> WeeklyCalorieStats {
         let todayStart = calendar.startOfDay(for: endDate)
-        var dailyTotals: [(date: Date, calories: Int)] = []
+        var dailyTotals: [DailyCalorieEntry] = []
         var total = 0
         var recordedDays = 0
 
@@ -144,7 +144,7 @@ public final class NutritionAndCalorieEngine {
             guard let day = calendar.date(byAdding: .day, value: -offset, to: todayStart) else { continue }
             let dayMeals = meals(on: day)
             let dayTotal = dayMeals.reduce(0) { $0 + $1.estimatedCalories }
-            dailyTotals.append((date: day, calories: dayTotal))
+            dailyTotals.append(DailyCalorieEntry(date: day, calories: dayTotal))
             total += dayTotal
             if !dayMeals.isEmpty {
                 recordedDays += 1
