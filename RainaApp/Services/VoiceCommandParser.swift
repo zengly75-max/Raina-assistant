@@ -1,0 +1,357 @@
+import Foundation
+
+/// 语音/文本指令意图分类（覆盖需求1、5、6、8）
+public enum VoiceIntent: Equatable, Sendable {
+    /// 新建一条或多条日程（长语音自动拆分）
+    case createSchedules([ScheduleItem])
+    /// 查看日程（指定日期或全部）
+    case viewSchedules(targetDay: Date?)
+    /// 推迟日程（按关键词匹配，指定推迟秒数或具体新时间）
+    case postponeSchedule(keyword: String, delaySeconds: TimeInterval?, newDate: Date?)
+    /// 编辑日程（按关键词修改标题或时间）
+    case editSchedule(keyword: String, newTitle: String?, newDate: Date?)
+    /// 删除日程（按关键词匹配）
+    case deleteSchedule(keyword: String)
+    /// 记录计划用餐时间（需求5）
+    case setPlannedFirstMeal(time: Date, note: String)
+    /// 记录实际饮食与食物内容（需求5）
+    case logMeal(mealType: MealType, foodDescription: String, timestamp: Date)
+    /// 确认下班时间（需求6）
+    case confirmWorkOff(time: Date)
+    /// 修改系统设置（需求8：语音修改全部设置）
+    case updateSetting(SettingUpdate)
+    /// 无法识别的指令
+    case unknown(rawText: String)
+}
+
+/// 语音修改设置的具体变更项（需求8）
+public enum SettingUpdate: Equatable, Sendable {
+    case reminderMode(ReminderMode)
+    case soundEnabled(Bool)
+    case selectedSound(SoundOption)
+    case autoVibrateWhenSilent(Bool)
+    case weekdayLeadMinutes(Int)
+    case weekendLeadMinutes(Int)
+    case toggleProactive(ProactiveSettingKey, Bool)
+    case dailyCalorieTarget(Int)
+    case eatingWindowHours(Double)
+    case defaultWorkOffTime(hour: Int, minute: Int)
+    case showerDelayMinutes(Int)
+    case dailyReportTime(hour: Int, minute: Int)
+    case preferOnDeviceSpeech(Bool)
+}
+
+public enum ProactiveSettingKey: String, Equatable, Sendable {
+    case scheduleDue
+    case wakeupMealAsk
+    case noonBreakfastAsk
+    case eatingWindowDeadline
+    case workOffAndShower
+    case dailyReport23PM
+    case extraProactiveMessages
+}
+
+/// 全离线自然语言指令解析器（需求1、5、6、7、8）
+public enum VoiceCommandParser {
+
+    /// 主解析入口
+    public static func parse(
+        _ rawText: String,
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> VoiceIntent {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return .unknown(rawText: rawText) }
+
+        // 1. 优先识别“设置修改”指令（需求8）
+        if let settingUpdate = parseSettingUpdate(from: text, referenceDate: referenceDate, calendar: calendar) {
+            return .updateSetting(settingUpdate)
+        }
+
+        // 2. 识别“下班”打卡/确认（需求6）
+        if text.contains("下班") && !text.contains("设置") && !text.contains("默认") {
+            let parsed = ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)
+            return .confirmWorkOff(time: parsed?.date ?? referenceDate)
+        }
+
+        // 3. 识别“饮食/用餐/早饭/午饭/晚饭”（需求5）
+        if let mealIntent = parseMealIntent(from: text, referenceDate: referenceDate, calendar: calendar) {
+            return mealIntent
+        }
+
+        // 4. 识别日程操作：删除、推迟、编辑、查看
+        if text.hasPrefix("删除") || text.contains("取消") && text.contains("日程") || text.contains("删掉") {
+            let keyword = extractTargetKeyword(from: text, actionWords: ["删除", "删掉", "取消", "日程", "提醒", "的"])
+            return .deleteSchedule(keyword: keyword)
+        }
+
+        if text.contains("推迟") || text.contains("延后") || text.contains("顺延") {
+            let delay = ChineseTimeParser.parseDurationSeconds(from: text)
+            let newDate = delay == nil ? ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date : nil
+            let keyword = extractPostponeKeyword(from: text)
+            return .postponeSchedule(keyword: keyword, delaySeconds: delay, newDate: newDate)
+        }
+
+        if (text.contains("修改") || text.contains("改到") || text.contains("改成")) && !text.contains("设置") {
+            let newDate = ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date
+            let keyword = extractTargetKeyword(from: text, actionWords: ["把", "将", "修改", "日程", "改到", "改成", "的"])
+            return .editSchedule(keyword: keyword, newTitle: nil, newDate: newDate)
+        }
+
+        if text.contains("查看") || text.contains("有什么日程") || text.contains("什么安排") || text.contains("日程表") {
+            let parsed = ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)
+            return .viewSchedules(targetDay: parsed?.date)
+        }
+
+        // 5. 长语音自动拆成多条日程（需求1）
+        let schedules = splitAndParseSchedules(from: text, referenceDate: referenceDate, calendar: calendar)
+        if !schedules.isEmpty {
+            return .createSchedules(schedules)
+        }
+
+        return .unknown(rawText: rawText)
+    }
+
+    // MARK: - 长语音拆分为多条日程（需求1）
+
+    public static func splitAndParseSchedules(
+        from text: String,
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [ScheduleItem] {
+        // 按语义连接词与句子分隔符切分
+        var normalized = text
+        let separators = ["然后", "接着", "之后", "另外", "还有", "再然后", "；", ";", "。", "\n", "，", ","]
+        for sep in separators {
+            normalized = normalized.replacingOccurrences(of: sep, with: "|")
+        }
+
+        let segments = normalized
+            .split(separator: "|")
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        var results: [ScheduleItem] = []
+        var inheritedDay: Date? = nil
+
+        for segment in segments {
+            guard let parsedTime = ChineseTimeParser.parseDateTime(
+                from: segment,
+                referenceDate: referenceDate,
+                inheritedDay: inheritedDay,
+                calendar: calendar
+            ) else {
+                continue
+            }
+
+            if parsedTime.hasExplicitDay {
+                inheritedDay = calendar.startOfDay(for: parsedTime.date)
+            }
+
+            let recurrence = ChineseTimeParser.parseRecurrenceRule(from: segment)
+            let title = ChineseTimeParser.cleanScheduleTitle(from: segment, matchedTimeStrings: parsedTime.matchedSubstrings)
+            let item = ScheduleItem(
+                title: title,
+                startDate: parsedTime.date,
+                endDate: parsedTime.date.addingTimeInterval(3600),
+                recurrence: recurrence
+            )
+            results.append(item)
+        }
+
+        return results
+    }
+
+    // MARK: - 饮食意图解析（需求5）
+
+    private static func parseMealIntent(
+        from text: String,
+        referenceDate: Date,
+        calendar: Calendar
+    ) -> VoiceIntent? {
+        if text.contains("计划") && (text.contains("吃") || text.contains("用餐") || text.contains("早饭") || text.contains("早餐")) {
+            if let parsed = ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar) {
+                return .setPlannedFirstMeal(time: parsed.date, note: text)
+            }
+        }
+
+        let mealTriggers = ["吃了", "吃过", "喝了", "早餐", "早饭", "午餐", "午饭", "中饭", "晚餐", "晚饭", "加餐", "夜宵"]
+        guard mealTriggers.contains(where: { text.contains($0) }) else {
+            return nil
+        }
+
+        let mealType: MealType
+        if text.contains("早") {
+            mealType = .breakfast
+        } else if text.contains("午") || text.contains("中饭") {
+            mealType = .lunch
+        } else if text.contains("晚") {
+            mealType = .dinner
+        } else {
+            mealType = .snack
+        }
+
+        let parsedTime = ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)
+        var foodDesc = text
+        if let matched = parsedTime?.matchedSubstrings {
+            for s in matched { foodDesc = foodDesc.replacingOccurrences(of: s, with: "") }
+        }
+        for prefix in ["我", "今天", "早餐", "早饭", "午餐", "午饭", "晚餐", "晚饭", "吃了", "喝了", "吃", "喝"] {
+            foodDesc = foodDesc.replacingOccurrences(of: prefix, with: "")
+        }
+        foodDesc = foodDesc.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+        if foodDesc.isEmpty { foodDesc = text }
+
+        return .logMeal(
+            mealType: mealType,
+            foodDescription: foodDesc,
+            timestamp: parsedTime?.date ?? referenceDate
+        )
+    }
+
+    // MARK: - 语音修改全部设置（需求8）
+
+    private static func parseSettingUpdate(
+        from text: String,
+        referenceDate: Date,
+        calendar: Calendar
+    ) -> SettingUpdate? {
+        // 1. 提醒方式
+        if text.contains("提醒方式") || text.contains("日历通知") || text.contains("苹果日历") || text.contains("闹钟提醒") || text.contains("弹窗通知") {
+            if text.contains("苹果日历") || text.contains("日历") {
+                return .reminderMode(.appleCalendar)
+            }
+            if text.contains("闹钟") || text.contains("计时器") {
+                return .reminderMode(.alarmTimer)
+            }
+            if text.contains("弹窗") || text.contains("通知") {
+                return .reminderMode(.appNotification)
+            }
+        }
+
+        // 2. 音效与静音震动
+        if text.contains("静音") && text.contains("震动") {
+            return .autoVibrateWhenSilent(!(text.contains("关闭") || text.contains("取消")))
+        }
+        if text.contains("提示音") || text.contains("音效") {
+            if text.contains("关闭") || text.contains("关掉") {
+                return .soundEnabled(false)
+            }
+            if text.contains("开启") || text.contains("打开") {
+                return .soundEnabled(true)
+            }
+            if text.contains("风铃") { return .selectedSound(.gentleBell) }
+            if text.contains("木琴") { return .selectedSound(.crispMarimba) }
+            if text.contains("鸟") { return .selectedSound(.morningBird) }
+            if text.contains("静音") { return .selectedSound(.muted) }
+            if text.contains("默认") || text.contains("清脆") { return .selectedSound(.defaultChime) }
+        }
+
+        // 3. 工作日 / 周末默认提前提醒时长
+        if text.contains("提前") && (text.contains("分钟") || text.contains("分")) {
+            if let mins = extractFirstInt(in: text) {
+                if text.contains("周末") {
+                    return .weekendLeadMinutes(mins)
+                }
+                if text.contains("工作日") {
+                    return .weekdayLeadMinutes(mins)
+                }
+            }
+        }
+
+        // 4. 主动推送开关
+        let isEnable = text.contains("开启") || text.contains("打开")
+        let isDisable = text.contains("关闭") || text.contains("关掉") || text.contains("取消")
+        if isEnable || isDisable {
+            let flag = isEnable && !isDisable
+            if text.contains("多余推送") || text.contains("多余消息") {
+                return .toggleProactive(.extraProactiveMessages, flag)
+            }
+            if text.contains("日报") || text.contains("23点") || text.contains("睡觉提醒") {
+                return .toggleProactive(.dailyReport23PM, flag)
+            }
+            if text.contains("起床") && text.contains("询问") {
+                return .toggleProactive(.wakeupMealAsk, flag)
+            }
+            if text.contains("早餐") || text.contains("12点") || text.contains("进食提醒") {
+                return .toggleProactive(.noonBreakfastAsk, flag)
+            }
+            if text.contains("进食窗") || text.contains("截止提醒") {
+                return .toggleProactive(.eatingWindowDeadline, flag)
+            }
+            if text.contains("洗澡") || text.contains("下班提醒") {
+                return .toggleProactive(.workOffAndShower, flag)
+            }
+            if text.contains("日程提醒") || text.contains("到期提醒") {
+                return .toggleProactive(.scheduleDue, flag)
+            }
+        }
+
+        // 5. 每日目标热量
+        if text.contains("目标热量") || text.contains("基础热量") || text.contains("消耗目标") {
+            if let kcal = extractFirstInt(in: text), kcal >= 800 {
+                return .dailyCalorieTarget(kcal)
+            }
+        }
+
+        // 6. 进食时间窗
+        if text.contains("进食窗") || text.contains("进食时间窗") {
+            if let hours = extractFirstInt(in: text), (4...16).contains(hours) {
+                return .eatingWindowHours(Double(hours))
+            }
+        }
+
+        // 7. 默认下班时间 & 洗澡间隔
+        if text.contains("默认下班") || (text.contains("下班时间") && (text.contains("设为") || text.contains("改成"))) {
+            if let parsed = ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar) {
+                let comps = calendar.dateComponents([.hour, .minute], from: parsed.date)
+                if let h = comps.hour, let m = comps.minute {
+                    return .defaultWorkOffTime(hour: h, minute: m)
+                }
+            }
+        }
+        if text.contains("洗澡") && (text.contains("分钟") || text.contains("后")) && (text.contains("设为") || text.contains("改成")) {
+            if let mins = extractFirstInt(in: text) {
+                return .showerDelayMinutes(mins)
+            }
+        }
+
+        // 8. 离线语音开关
+        if text.contains("离线语音") || text.contains("离线识别") {
+            if isEnable { return .preferOnDeviceSpeech(true) }
+            if isDisable { return .preferOnDeviceSpeech(false) }
+        }
+
+        return nil
+    }
+
+    // MARK: - String Helpers
+
+    private static func extractFirstInt(in text: String) -> Int? {
+        guard let regex = try? NSRegularExpression(pattern: "\\d+"),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)),
+              let range = Range(match.range, in: text) else {
+            return nil
+        }
+        return Int(text[range])
+    }
+
+    private static func extractTargetKeyword(from text: String, actionWords: [String]) -> String {
+        var result = text
+        for word in actionWords {
+            result = result.replacingOccurrences(of: word, with: "")
+        }
+        return result.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+    }
+
+    private static func extractPostponeKeyword(from text: String) -> String {
+        var result = text
+        if let range = result.range(of: "推迟") ?? result.range(of: "延后") ?? result.range(of: "顺延") {
+            result = String(result[..<range.lowerBound])
+        }
+        for w in ["把", "将", "我的", "日程", "提醒"] {
+            result = result.replacingOccurrences(of: w, with: "")
+        }
+        return result.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+    }
+}

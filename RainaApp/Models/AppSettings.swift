@@ -1,0 +1,59 @@
+import Foundation
+
+/// 全局应用设置（需求2、3、5、6、8：全部支持语音修改）
+public struct AppSettings: Codable, Equatable, Sendable {
+    // MARK: - 提醒方式与音效（需求2）
+    public var defaultReminderMode: ReminderMode = .appNotification
+    public var soundEnabled: Bool = true
+    public var selectedSound: SoundOption = .defaultChime
+    /// 手机处于静音状态时自动改为震动提醒
+    public var autoVibrateWhenSilent: Bool = true
+
+    // MARK: - 工作日 / 周末默认提前提醒时长（分钟）
+    public var weekdayLeadMinutes: Int = 15
+    public var weekendLeadMinutes: Int = 30
+
+    // MARK: - 主动消息开关（需求3）
+    /// 日程到期提醒
+    public var enableScheduleDueReminder: Bool = true
+    /// 起床后 30 分钟内询问今日计划用餐时间
+    public var enableWakeupMealAsk: Bool = true
+    /// 中午 12 点询问早餐时间与食物
+    public var enableNoonBreakfastAsk: Bool = true
+    /// 8 小时进食时间窗截止提醒
+    public var enableEatingWindowDeadlineReminder: Bool = true
+    /// 下班时间确认与下班后 40 分钟洗澡提醒
+    public var enableWorkOffAndShowerReminder: Bool = true
+    /// 每日 23:00 情绪价值日报 + 睡觉提醒
+    public var enableDailyReport23PM: Bool = true
+    /// 其余多余/鼓励性主动推送（可按需关闭）
+    public var enableExtraProactiveMessages: Bool = false
+
+    // MARK: - 健康与热量参数（需求5、6）
+    /// 每日目标消耗/基础热量（用于计算热量缺口，默认 2000 kcal）
+    public var dailyCalorieExpenditureTarget: Int = 2000
+    /// 轻断食进食时间窗（小时，默认 8 小时）
+    public var eatingWindowHours: Double = 8.0
+    /// 默认下班时间（小时、分钟，用于主动向用户确认是否已下班）
+    public var defaultWorkOffHour: Int = 18
+    public var defaultWorkOffMinute: Int = 30
+    /// 下班后多久提醒洗澡（分钟，默认 40 分钟）
+    public var showerDelayMinutesAfterWorkOff: Int = 40
+    /// 每日日报与晚安提醒时间（默认 23:00）
+    public var dailyReportHour: Int = 23
+    public var dailyReportMinute: Int = 0
+
+    // MARK: - 离线与隐私（需求7）
+    /// 强制优先使用设备端离线语音识别
+    public var preferOnDeviceSpeechRecognition: Bool = true
+
+    public init() {}
+
+    /// 根据日期自动判断工作日/周末默认提前提醒时长
+    public func defaultLeadMinutes(for date: Date, calendar: Calendar = .current) -> Int {
+        let weekday = calendar.component(.weekday, from: date)
+        // 1 = 周日, 7 = 周六
+        let isWeekend = (weekday == 1 || weekday == 7)
+        return isWeekend ? weekendLeadMinutes : weekdayLeadMinutes
+    }
+}

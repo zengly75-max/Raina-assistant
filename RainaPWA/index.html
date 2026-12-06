@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Raina" />
+  <meta name="theme-color" content="#0f1021" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <title>Raina AI 助理</title>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部状态栏 -->
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1>Raina 助理</h1>
+      </div>
+      <span class="privacy-badge">🔒 全离线 v1.4</span>
+    </header>
+
+    <main class="main-content">
+      <!-- Tab 1: 今日总览 -->
+      <section id="tab-today" class="tab-view active">
+        <!-- 起床后 30 分钟主动询问卡片 -->
+        <div id="wakeupAskCard" class="card highlight-card hidden">
+          <div class="card-title">🌤️ 早安！刚起床不久</div>
+          <p class="item-sub">今天计划几点吃第一顿饭？我帮你算好 8 小时进食窗。</p>
+          <div class="row-gap" style="margin-top:10px;">
+            <input type="time" id="wakeMealTimeInput" value="09:30" class="input-box" />
+            <button id="btnConfirmWakeMeal" class="btn-primary">确认计划</button>
+          </div>
+        </div>
+
+        <!-- 睡眠 + 8h 进食窗双卡片 -->
+        <div class="grid-2">
+          <div class="card stat-card">
+            <div class="stat-label">😴 昨晚睡眠</div>
+            <div id="todaySleepMain" class="stat-value">未录入</div>
+            <div id="todaySleepSub" class="item-meta">健康页可同步/录入</div>
+          </div>
+          <div class="card stat-card">
+            <div class="stat-label">🍽️ 8h 进食窗</div>
+            <div id="todayEatingMain" class="stat-value">未开始</div>
+            <div id="todayEatingSub" class="item-meta">今日热量缺口 2000 kcal</div>
+          </div>
+        </div>
+
+        <!-- 下班与 40 分钟洗澡卡片 -->
+        <div class="card row-between">
+          <div>
+            <div class="card-title">💼 下班与洗漱提醒</div>
+            <div id="workOffStatus" class="item-sub">确认下班后，40 分钟后提醒洗澡</div>
+          </div>
+          <button id="btnWorkOffNow" class="btn-primary">我下班了</button>
+        </div>
+
+        <!-- 今日日程 -->
+        <div class="card">
+          <div id="todayScheduleCount" class="card-title">今日日程 (0)</div>
+          <div id="todayScheduleList"></div>
+        </div>
+
+        <!-- 每日 23:00 情绪价值日报预览 -->
+        <div class="card report-card">
+          <div class="card-title">🌙 每日 23:00 总结日报与晚安提醒</div>
+          <pre id="dailyReportPreview" class="report-text"></pre>
+        </div>
+      </section>
+
+      <!-- Tab 2: 日程管理 -->
+      <section id="tab-schedule" class="tab-view">
+        <div class="row-between" style="margin-bottom:12px;">
+          <input type="date" id="scheduleDatePicker" class="input-box" />
+          <button id="btnAddSchedule" class="btn-primary">+ 新建日程</button>
+        </div>
+        <div id="scheduleFullList"></div>
+      </section>
+
+      <!-- Tab 3: 健康与饮食 -->
+      <section id="tab-health" class="tab-view">
+        <div class="card">
+          <div class="card-title">🥗 今日热量与 8 小时进食窗</div>
+          <div class="grid-2" style="margin:10px 0;">
+            <div>
+              <div class="item-meta">今日摄入</div>
+              <div id="dietTodayIntake" class="stat-value">0 kcal</div>
+            </div>
+            <div>
+              <div class="item-meta">热量缺口</div>
+              <div id="dietTodayDeficit" class="stat-value">2000 kcal</div>
+            </div>
+          </div>
+          <div class="row-between item-sub" style="margin-bottom:12px;">
+            <span>⏳ 进食窗截止时间</span>
+            <strong id="dietWindowDeadline" class="accent-text">记录首餐后自动计算</strong>
+          </div>
+
+          <form id="mealForm" class="stack-form">
+            <div class="row-gap">
+              <select id="mealTypeInput" class="input-box">
+                <option value="breakfast">早餐</option>
+                <option value="lunch">午餐</option>
+                <option value="dinner">晚餐</option>
+                <option value="snack">加餐/饮品</option>
+              </select>
+              <input type="time" id="mealTimeInput" class="input-box" />
+            </div>
+            <div class="row-gap">
+              <input type="text" id="mealDescInput" class="input-box flex-1" placeholder="吃了什么？（如：两个水煮蛋和一杯无糖豆浆）" />
+              <button type="submit" class="btn-primary">记录</button>
+            </div>
+          </form>
+
+          <div id="todayMealList" style="margin-top:12px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📊 近 7 天热量统计（纯本地）</div>
+          <div class="row-between item-sub" style="margin:8px 0;">
+            <span>周总摄入：<strong id="weekTotalCal">0 kcal</strong></span>
+            <span>日均：<strong id="weekAvgCal" class="accent-text">0 kcal/天</strong></span>
+          </div>
+          <div id="weeklyChart" class="chart-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">😴 苹果健康睡眠记录（本地留存）</div>
+          <form id="sleepForm" class="stack-form" style="margin:10px 0;">
+            <div class="grid-2">
+              <label class="field-label">入睡 <input type="time" id="sleepBedInput" value="23:30" class="input-box" /></label>
+              <label class="field-label">起床 <input type="time" id="sleepWakeInput" value="07:30" class="input-box" /></label>
+            </div>
+            <div class="grid-3">
+              <label class="field-label">深睡(分) <input type="number" id="sleepDeepInput" value="90" class="input-box" /></label>
+              <label class="field-label">浅睡(分) <input type="number" id="sleepLightInput" value="280" class="input-box" /></label>
+              <label class="field-label">REM(分) <input type="number" id="sleepRemInput" value="80" class="input-box" /></label>
+            </div>
+            <button type="submit" class="btn-secondary">保存今日睡眠到本地</button>
+          </form>
+          <div id="sleepList"></div>
+        </div>
+      </section>
+
+      <!-- Tab 4: 设置 -->
+      <section id="tab-settings" class="tab-view">
+        <div class="card stack-form">
+          <div class="card-title">🔔 提醒方式与音效（支持语音修改）</div>
+          <button id="btnRequestNotifPermission" type="button" class="btn-primary">开启手机系统弹窗通知权限（点此测试）</button>
+          <label class="field-row">
+            <span>默认提醒方式</span>
+            <select id="setReminderMode" class="input-box">
+              <option value="app_notification">App 弹窗通知</option>
+              <option value="apple_calendar">苹果日历通知</option>
+              <option value="alarm_timer">闹钟/计时器提醒</option>
+            </select>
+          </label>
+          <label class="field-row">
+            <span>开启提醒音效</span>
+            <input type="checkbox" id="setSoundEnabled" />
+          </label>
+          <div class="field-row">
+            <span>提示音风格</span>
+            <div class="row-gap">
+              <select id="setSoundOption" class="input-box">
+                <option value="default_chime">默认清脆提示</option>
+                <option value="gentle_bell">柔和风铃</option>
+                <option value="crisp_marimba">轻快木琴</option>
+                <option value="morning_bird">晨间鸟鸣</option>
+                <option value="muted">静音（仅震动）</option>
+              </select>
+              <button id="btnTestSound" type="button" class="chip-btn">试听</button>
+            </div>
+          </div>
+          <label class="field-row">
+            <span>静音时自动震动提醒</span>
+            <input type="checkbox" id="setAutoVibrate" />
+          </label>
+        </div>
+
+        <div class="card stack-form">
+          <div class="card-title">⏱️ 工作日 / 周末默认提前提醒时长</div>
+          <label class="field-row">
+            <span>工作日提前（分钟）</span>
+            <input type="number" id="setWeekdayLead" min="0" max="180" class="input-box small-num" />
+          </label>
+          <label class="field-row">
+            <span>周末提前（分钟）</span>
+            <input type="number" id="setWeekendLead" min="0" max="180" class="input-box small-num" />
+          </label>
+        </div>
+
+        <div class="card stack-form">
+          <div class="card-title">💬 主动消息开关（多余推送可关闭）</div>
+          <label class="field-row"><span>日程到期提醒</span><input type="checkbox" id="setEnableSchedule" /></label>
+          <label class="field-row"><span>起床 30 分钟内询问用餐</span><input type="checkbox" id="setEnableWakeup" /></label>
+          <label class="field-row"><span>中午 12 点询问早餐与食物</span><input type="checkbox" id="setEnableNoon" /></label>
+          <label class="field-row"><span>8 小时进食窗截止提醒</span><input type="checkbox" id="setEnableEating" /></label>
+          <label class="field-row"><span>下班 40 分钟后洗澡提醒</span><input type="checkbox" id="setEnableShower" /></label>
+          <label class="field-row"><span>每日 23 点日报与晚安提醒</span><input type="checkbox" id="setEnableReport23" /></label>
+          <label class="field-row"><span>其余额外主动推送</span><input type="checkbox" id="setEnableExtra" /></label>
+        </div>
+
+        <div class="card stack-form">
+          <div class="card-title">⚙️ 健康与作息参数</div>
+          <label class="field-row">
+            <span>每日目标消耗（千卡）</span>
+            <input type="number" id="setCalorieTarget" min="1000" max="4500" step="50" class="input-box small-num" />
+          </label>
+          <label class="field-row">
+            <span>进食时间窗（小时）</span>
+            <input type="number" id="setEatingHours" min="4" max="16" class="input-box small-num" />
+          </label>
+          <label class="field-row">
+            <span>下班后洗澡提醒（分钟）</span>
+            <input type="number" id="setShowerDelay" min="10" max="120" class="input-box small-num" />
+          </label>
+        </div>
+
+        <div class="card stack-form">
+          <div class="card-title">🔗 苹果快捷指令联动说明</div>
+          <p class="item-meta">1. 自动同步 Apple Health 睡眠：在 iPhone「快捷指令」里查找健康睡眠样本后，打开网址 <code>你的Raina网址?bed=23:30&amp;wake=07:15&amp;deep=90&amp;light=280&amp;rem=80</code> 即可一键导入本机。</p>
+          <p class="item-meta">2. 系统原生闹钟联动：在「快捷指令」新建名为 <code>RainaSetAlarm</code> 的指令，拆分输入文本并调用「创建闹钟」，即可从日程卡片一键设系统闹钟。</p>
+        </div>
+
+        <div class="card row-gap">
+          <button id="btnExportData" class="btn-secondary flex-1">导出本地备份</button>
+          <button id="btnWipeData" class="btn-danger flex-1">清空全部数据</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- 悬浮语音指令按钮 -->
+    <button id="fabVoice" class="fab" aria-label="语音指令">🎙️</button>
+
+    <!-- 底部导航栏 -->
+    <nav class="tab-bar">
+      <button class="tab-btn active" data-tab="today"><span>☀️</span><small>今日</small></button>
+      <button class="tab-btn" data-tab="schedule"><span>📅</span><small>日程</small></button>
+      <button class="tab-btn" data-tab="health"><span>❤️</span><small>健康饮食</small></button>
+      <button class="tab-btn" data-tab="settings"><span>⚙️</span><small>设置</small></button>
+    </nav>
+  </div>
+
+  <!-- 语音助手弹窗 -->
+  <div id="voiceModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="row-between">
+        <h3>🎙️ Raina 离线语音助手</h3>
+        <button id="btnCloseVoiceModal" class="chip-btn">关闭</button>
+      </div>
+      <div id="voiceFeedback" class="feedback-bubble">你好！直接说出或输入日程、饮食、下班打卡或修改设置，全部在手机本地离线处理。</div>
+      <div class="sample-row">
+        <button class="sample-chip">明天上午9点开会，然后下午3点半健身</button>
+        <button class="sample-chip">早餐吃了两个水煮蛋和一杯无糖豆浆</button>
+        <button class="sample-chip">我下班了</button>
+        <button class="sample-chip">把周末提前提醒改成20分钟</button>
+        <button class="sample-chip">关闭多余推送</button>
+      </div>
+      <div class="row-gap" style="margin-top:10px;">
+        <textarea id="voiceTextInput" rows="3" class="input-box flex-1" placeholder="点这里 → 点 iPhone 键盘右下角 🎙️ 麦克风说话（支持长语音自动拆多条日程），说完点下方按钮..."></textarea>
+      </div>
+      <div class="row-gap" style="margin-top:10px;">
+        <button id="btnRunVoiceText" class="btn-voice-big" style="margin-top:0; flex:1;">✅ 立即识别并添加到日程</button>
+      </div>
+      <button id="btnStartSpeech" class="btn-secondary" style="width:100%; margin-top:8px;">🎙 尝试网页直接录音（电脑/Safari 可用）</button>
+    </div>
+  </div>
+
+  <!-- 新建/编辑日程弹窗 -->
+  <div id="scheduleModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="row-between">
+        <h3 id="scheduleModalTitle">新建日程</h3>
+        <button id="btnCloseScheduleModal" class="chip-btn">取消</button>
+      </div>
+      <form id="scheduleForm" class="stack-form" style="margin-top:10px;">
+        <input type="text" id="schTitle" class="input-box" placeholder="日程标题" required />
+        <input type="date" id="schDate" class="input-box" required />
+        <div class="grid-2">
+          <label class="field-label">开始 <input type="time" id="schStart" class="input-box" required /></label>
+          <label class="field-label">结束 <input type="time" id="schEnd" class="input-box" required /></label>
+        </div>
+        <select id="schRecurrence" class="input-box">
+          <option value="none">不重复</option>
+          <option value="daily">每天</option>
+          <option value="weekdays">每个工作日</option>
+          <option value="weekends">每个周末</option>
+          <option value="weekly">每周</option>
+          <option value="monthly">每月</option>
+        </select>
+        <select id="schModeOverride" class="input-box">
+          <option value="">提醒方式：跟随全局默认</option>
+          <option value="app_notification">App 弹窗通知</option>
+          <option value="apple_calendar">苹果日历通知</option>
+          <option value="alarm_timer">闹钟/计时器提醒</option>
+        </select>
+        <input type="number" id="schLeadOverride" class="input-box" placeholder="单条覆盖提前分钟数（留空跟随全局）" min="0" max="180" />
+        <select id="schSoundOverride" class="input-box">
+          <option value="">提示音：跟随全局默认</option>
+          <option value="default_chime">默认清脆提示</option>
+          <option value="gentle_bell">柔和风铃</option>
+          <option value="crisp_marimba">轻快木琴</option>
+          <option value="morning_bird">晨间鸟鸣</option>
+          <option value="muted">静音（仅震动）</option>
+        </select>
+        <button type="submit" class="btn-primary">保存日程</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 日程重叠冲突确认弹窗 -->
+  <div id="conflictModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <h3>⚠️ 检测到日程时间重叠</h3>
+      <p id="conflictDesc" class="item-sub" style="margin:12px 0; line-height:1.5;"></p>
+      <div class="stack-form">
+        <button id="btnConflictAdjust" class="btn-primary">调整到空闲时间</button>
+        <button id="btnConflictParallel" class="btn-secondary">保留并行重叠日程</button>
+        <button id="btnConflictCancel" class="chip-btn">取消新增</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./nlu.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

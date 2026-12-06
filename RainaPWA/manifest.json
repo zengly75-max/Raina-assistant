@@ -1,0 +1,26 @@
+{
+  "name": "Raina AI 助理",
+  "short_name": "Raina",
+  "description": "iPhone 全离线隐私个人助理：日程、冲突检测、8小时进食窗、热量缺口、睡眠记录、下班洗澡与23点情绪价值日报",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1021",
+  "theme_color": "#4f46e5",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

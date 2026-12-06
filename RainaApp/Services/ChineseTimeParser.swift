@@ -1,0 +1,244 @@
+import Foundation
+
+/// 纯本地中文时间、时长与重复规则解析器（需求1、7）
+public enum ChineseTimeParser {
+    public struct ParsedDateTime: Equatable, Sendable {
+        public let date: Date
+        public let hasExplicitDay: Bool
+        public let hasExplicitTime: Bool
+        public let matchedSubstrings: [String]
+    }
+
+    /// 解析文本中的日期时间（支持继承上下文日期）
+    public static func parseDateTime(
+        from text: String,
+        referenceDate: Date = Date(),
+        inheritedDay: Date? = nil,
+        calendar: Calendar = .current
+    ) -> ParsedDateTime? {
+        var matched: [String] = []
+        var targetDay = inheritedDay ?? calendar.startOfDay(for: referenceDate)
+        var hasExplicitDay = false
+
+        // 1. 解析相对日期
+        let dayKeywords: [(pattern: String, offsetDays: Int)] = [
+            ("大后天", 3), ("后天", 2), ("明天", 1), ("明日", 1), ("今天", 0), ("今日", 0), ("今晚", 0)
+        ]
+        for item in dayKeywords {
+            if text.contains(item.pattern) {
+                targetDay = calendar.date(byAdding: .day, value: item.offsetDays, to: calendar.startOfDay(for: referenceDate)) ?? targetDay
+                hasExplicitDay = true
+                matched.append(item.pattern)
+                break
+            }
+        }
+
+        // 2. 解析星期（本周X / 下周X / 周X）
+        if !hasExplicitDay, let weekdayMatch = firstMatch(pattern: "(下周|本周|这周|星期|周)([一二三四五六日天])", in: text) {
+            let prefix = weekdayMatch.groups[1]
+            let dayChar = weekdayMatch.groups[2]
+            if let targetWeekday = chineseWeekdayToCalendarWeekday(dayChar) {
+                let currentWeekday = calendar.component(.weekday, from: referenceDate)
+                var delta = targetWeekday - currentWeekday
+                if prefix == "下周" {
+                    delta += 7
+                } else if delta < 0 && prefix != "本周" && prefix != "这周" {
+                    delta += 7
+                }
+                targetDay = calendar.date(byAdding: .day, value: delta, to: calendar.startOfDay(for: referenceDate)) ?? targetDay
+                hasExplicitDay = true
+                matched.append(weekdayMatch.full)
+            }
+        }
+
+        // 3. 解析具体时间（HH:mm 或 中文上午/下午/晚上 X点Y分/半/一刻）
+        var hour: Int?
+        var minute: Int = 0
+        var hasExplicitTime = false
+
+        // 3a. 匹配数字冒号格式 e.g. 14:30 或 9:05
+        if let colonMatch = firstMatch(pattern: "(\\d{1,2})[:：](\\d{1,2})", in: text),
+           let h = Int(colonMatch.groups[1]), let m = Int(colonMatch.groups[2]),
+           (0...23).contains(h), (0...59).contains(m) {
+            hour = h
+            minute = m
+            hasExplicitTime = true
+            matched.append(colonMatch.full)
+        }
+        // 3b. 匹配中文点分格式 e.g. 下午3点半 / 早上8点15分 / 20点 / 九点一刻
+        else if let cnTimeMatch = firstMatch(pattern: "(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|今晚)?\\s*([0-9一二两三四五六七八九十]{1,3})\\s*[点时](半|一刻|三刻|[0-9一二三四五六七八九十]{1,2}分?)?", in: text) {
+            let period = cnTimeMatch.groups[1]
+            let hourStr = cnTimeMatch.groups[2]
+            let minStr = cnTimeMatch.groups[3]
+
+            if var parsedHour = parseChineseOrArabicNumber(hourStr) {
+                // 时段修正
+                if (period == "下午" || period == "傍晚" || period == "晚上" || period == "今晚") && parsedHour < 12 {
+                    parsedHour += 12
+                } else if period == "中午" && parsedHour < 11 {
+                    parsedHour += 12
+                } else if period == "凌晨" && parsedHour == 12 {
+                    parsedHour = 0
+                }
+                if (0...23).contains(parsedHour) {
+                    hour = parsedHour
+                    if minStr == "半" {
+                        minute = 30
+                    } else if minStr == "一刻" {
+                        minute = 15
+                    } else if minStr == "三刻" {
+                        minute = 45
+                    } else if !minStr.isEmpty {
+                        let cleanMin = minStr.replacingOccurrences(of: "分", with: "")
+                        minute = parseChineseOrArabicNumber(cleanMin) ?? 0
+                    }
+                    hasExplicitTime = true
+                    matched.append(cnTimeMatch.full)
+                }
+            }
+        }
+
+        guard hasExplicitDay || hasExplicitTime else {
+            return nil
+        }
+
+        var components = calendar.dateComponents([.year, .month, .day], from: targetDay)
+        if let h = hour {
+            components.hour = h
+            components.minute = minute
+        } else {
+            // 仅指定了日期未指定时刻时，默认上午 9:00
+            components.hour = 9
+            components.minute = 0
+        }
+        components.second = 0
+
+        guard let finalDate = calendar.date(from: components) else {
+            return nil
+        }
+        return ParsedDateTime(
+            date: finalDate,
+            hasExplicitDay: hasExplicitDay,
+            hasExplicitTime: hasExplicitTime,
+            matchedSubstrings: matched
+        )
+    }
+
+    /// 解析推迟时长（返回秒数），如“半小时”、“30分钟”、“2小时”、“一天”
+    public static func parseDurationSeconds(from text: String) -> TimeInterval? {
+        if text.contains("半小时") || text.contains("半个小时") {
+            return 1800
+        }
+        if let minMatch = firstMatch(pattern: "([0-9一二两三四五六七八九十]{1,3})\\s*(分钟|分)", in: text),
+           let mins = parseChineseOrArabicNumber(minMatch.groups[1]) {
+            return TimeInterval(mins * 60)
+        }
+        if let hourMatch = firstMatch(pattern: "([0-9一二两三四五六七八九十]{1,2})\\s*(个?小时)", in: text),
+           let hours = parseChineseOrArabicNumber(hourMatch.groups[1]) {
+            return TimeInterval(hours * 3600)
+        }
+        if let dayMatch = firstMatch(pattern: "([0-9一二两三四五六七八九十]{1,2})\\s*天", in: text),
+           let days = parseChineseOrArabicNumber(dayMatch.groups[1]) {
+            return TimeInterval(days * 86400)
+        }
+        return nil
+    }
+
+    /// 提取重复规则
+    public static func parseRecurrenceRule(from text: String) -> RecurrenceRule {
+        if text.contains("每个工作日") || text.contains("工作日重复") || text.contains("工作日") {
+            return .weekdays
+        }
+        if text.contains("每个周末") || text.contains("周末重复") {
+            return .weekends
+        }
+        if text.contains("每天") || text.contains("每日") {
+            return .daily
+        }
+        if text.contains("每周") {
+            return .weekly
+        }
+        if text.contains("每月") {
+            return .monthly
+        }
+        return .none
+    }
+
+    /// 去除时间与重复词后的标题清洗
+    public static func cleanScheduleTitle(from raw: String, matchedTimeStrings: [String]) -> String {
+        var title = raw
+        for sub in matchedTimeStrings {
+            title = title.replacingOccurrences(of: sub, with: "")
+        }
+        let fillerPrefixes = [
+            "帮我", "请", "提醒我", "安排", "新建日程", "添加日程", "记录", "我要", "去",
+            "每天", "每日", "每个工作日", "每个周末", "每周", "每月", "然后", "接着", "另外", "还有", "再"
+        ]
+        for prefix in fillerPrefixes {
+            title = title.replacingOccurrences(of: prefix, with: "")
+        }
+        title = title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+        return title.isEmpty ? "待办日程" : title
+    }
+
+    // MARK: - Helpers
+
+    public static func parseChineseOrArabicNumber(_ str: String) -> Int? {
+        if let num = Int(str) { return num }
+        let map: [Character: Int] = [
+            "零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+            "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10
+        ]
+        if str.count == 1, let ch = str.first {
+            return map[ch]
+        }
+        if str.hasPrefix("十") {
+            let rest = String(str.dropFirst())
+            if rest.isEmpty { return 10 }
+            if let unit = parseChineseOrArabicNumber(rest) { return 10 + unit }
+        }
+        if str.contains("十") {
+            let parts = str.split(separator: "十", omittingEmptySubsequences: false)
+            if parts.count == 2,
+               let tens = map[parts[0].first ?? "一"] {
+                let unit = parts[1].isEmpty ? 0 : (parseChineseOrArabicNumber(String(parts[1])) ?? 0)
+                return tens * 10 + unit
+            }
+        }
+        return nil
+    }
+
+    private static func chineseWeekdayToCalendarWeekday(_ ch: String) -> Int? {
+        switch ch {
+        case "日", "天": return 1
+        case "一": return 2
+        case "二": return 3
+        case "三": return 4
+        case "四": return 5
+        case "五": return 6
+        case "六": return 7
+        default: return nil
+        }
+    }
+
+    private struct RegexMatch {
+        let full: String
+        let groups: [String]
+    }
+
+    private static func firstMatch(pattern: String, in text: String) -> RegexMatch? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, options: [], range: nsRange) else { return nil }
+        var groups: [String] = []
+        for idx in 0..<match.numberOfRanges {
+            let range = match.range(at: idx)
+            if range.location != NSNotFound, let swiftRange = Range(range, in: text) {
+                groups.append(String(text[swiftRange]))
+            } else {
+                groups.append("")
+            }
+        }
+        return RegexMatch(full: groups.first ?? "", groups: groups)
+    }
+}
