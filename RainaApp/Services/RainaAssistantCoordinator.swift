@@ -25,7 +25,13 @@ public final class RainaAssistantCoordinator {
 
     /// 语音/操作反馈消息
     public var assistantFeedback: String = "你好，我是 Raina。所有语音、日程与健康数据均在本地离线处理。"
-    /// 若检测到起床后 30 分钟内且尚未设定今日计划用餐时间，首页展示询问卡片
+    /// 是否弹出每日晨间睡眠问候与进食起点确认弹窗
+    public var shouldShowMorningGreetingModal: Bool = false
+    /// 是否弹出下班后语音记热量引导弹窗
+    public var shouldShowEveningCaloriePrompt: Bool = false
+    /// 是否弹出男友风洗澡晚报弹窗
+    public var shouldShowBathReportModal: Bool = false
+    /// 保留兼容字段
     public var shouldShowWakeupMealPrompt: Bool = false
 
     public init(store: LocalDataStore = LocalDataStore()) {
@@ -56,9 +62,8 @@ public final class RainaAssistantCoordinator {
             store.saveSleepSummaries()
 
             if let todaySleep = summaries.first,
-               HealthKitSleepService.isWithinWakeupAskWindow(sleepSummary: todaySleep),
                nutritionEngine.todayPlan().plannedFirstMealTime == nil {
-                shouldShowWakeupMealPrompt = true
+                shouldShowMorningGreetingModal = true
                 if let wake = todaySleep.wakeTime {
                     await reminderOrchestrator.scheduleWakeupMealAsk(wakeTime: wake, settings: store.settings)
                 }
@@ -80,7 +85,7 @@ public final class RainaAssistantCoordinator {
 
     @MainActor
     public func handleCommand(_ text: String) async {
-        let intent = VoiceCommandParser.parse(text)
+        let intent = VoiceCommandParser.parse(text, defaultDurationMinutes: store.settings.defaultDurationMinutes)
         switch intent {
         case .createSchedules(let items):
             await processNewSchedules(items)
@@ -98,8 +103,8 @@ public final class RainaAssistantCoordinator {
             }
 
         case .postponeSchedule(let keyword, let delaySeconds, let newDate):
-            guard let target = scheduleManager.findSchedule(matching: keyword) else {
-                assistantFeedback = "没有找到与“\(keyword)”相关的待办日程。"
+            guard let target = scheduleManager.findSchedule(matching: keyword, fullText: text) else {
+                assistantFeedback = "没有找到可推迟的待办日程。"
                 return
             }
             if let updated = scheduleManager.postponeSchedule(id: target.id, delaySeconds: delaySeconds, newStartDate: newDate) {
@@ -116,7 +121,7 @@ public final class RainaAssistantCoordinator {
             }
 
         case .editSchedule(let keyword, let newTitle, let newDate):
-            guard var target = scheduleManager.findSchedule(matching: keyword) else {
+            guard var target = scheduleManager.findSchedule(matching: keyword, fullText: text) else {
                 assistantFeedback = "没有找到需要修改的日程“\(keyword)”。"
                 return
             }
@@ -141,7 +146,7 @@ public final class RainaAssistantCoordinator {
             }
 
         case .deleteSchedule(let keyword):
-            guard let target = scheduleManager.findSchedule(matching: keyword) else {
+            guard let target = scheduleManager.findSchedule(matching: keyword, fullText: text) else {
                 assistantFeedback = "没有找到要删除的日程“\(keyword)”。"
                 return
             }
@@ -164,8 +169,9 @@ public final class RainaAssistantCoordinator {
             if let deadline = nutritionEngine.todayPlan(for: timestamp).eatingWindowDeadline(windowHours: store.settings.eatingWindowHours) {
                 await reminderOrchestrator.scheduleEatingWindowDeadlineReminder(deadline: deadline, settings: store.settings)
             }
-            let deficit = nutritionEngine.calorieDeficit(on: timestamp)
-            assistantFeedback = "已记录\(mealType.displayName)：\(record.foodDescription)（约 \(record.estimatedCalories) 千卡）。今日当前热量缺口为 \(deficit) 千卡。"
+            let todayTotal = nutritionEngine.totalCalories(on: timestamp)
+            let advice = DailyReportGenerator.nextDayDietAdvice(intake: todayTotal, settings: store.settings)
+            assistantFeedback = "已记录\(mealType.displayName)：\(record.foodDescription)（约 \(record.estimatedCalories) 大卡）。今日累计约 \(todayTotal) 大卡。\n💡 \(advice)"
 
         case .confirmWorkOff(let time):
             await confirmWorkOff(at: time)
@@ -184,7 +190,15 @@ public final class RainaAssistantCoordinator {
     @MainActor
     public func processNewSchedules(_ items: [ScheduleItem]) async {
         var addedCount = 0
-        for item in items {
+        let now = Date()
+        for var item in items {
+            // 短时倒计时双保险：距离现在不到默认提前时长时自动准点提醒（0分钟）
+            let minsUntil = item.startDate.timeIntervalSince(now) / 60.0
+            let defLead = Double(store.settings.defaultLeadMinutes(for: item.startDate))
+            if item.leadMinutesOverride == nil && minsUntil > 0 && minsUntil <= defLead {
+                item.leadMinutesOverride = 0
+            }
+
             let conflicts = scheduleManager.detectConflicts(for: item)
             if conflicts.isEmpty || item.allowOverlapConfirmed {
                 var savedItem = item
@@ -278,10 +292,16 @@ public final class RainaAssistantCoordinator {
         store.workOffRecords.insert(record, at: 0)
         store.saveWorkOffRecords()
 
-        await reminderOrchestrator.scheduleShowerReminder(workOffRecord: record, settings: store.settings)
+        let report = DailyReportGenerator.generateTodayReport(
+            store: store,
+            scheduleManager: scheduleManager,
+            nutritionEngine: nutritionEngine
+        )
+        await reminderOrchestrator.scheduleShowerReminder(workOffRecord: record, reportText: report, settings: store.settings)
+        shouldShowEveningCaloriePrompt = true
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
-        assistantFeedback = "辛苦啦！已记录 \(fmt.string(from: time)) 下班，将在 \(fmt.string(from: record.showerReminderTime))（\(store.settings.showerDelayMinutesAfterWorkOff) 分钟后）提醒你洗澡放松。"
+        assistantFeedback = "辛苦啦宝贝！已记录 \(fmt.string(from: time)) 下班，将在 \(fmt.string(from: record.showerReminderTime)) 提醒你洗澡并送上男友风晚报。"
     }
 
     // MARK: - 应用语音设置修改（需求8）
@@ -313,7 +333,7 @@ public final class RainaAssistantCoordinator {
             case .wakeupMealAsk: store.settings.enableWakeupMealAsk = flag
             case .noonBreakfastAsk: store.settings.enableNoonBreakfastAsk = flag
             case .eatingWindowDeadline: store.settings.enableEatingWindowDeadlineReminder = flag
-            case .workOffAndShower: store.settings.enableWorkOffAndShower = flag
+            case .workOffAndShower: store.settings.enableWorkOffAndShowerReminder = flag
             case .dailyReport23PM: store.settings.enableDailyReport23PM = flag
             case .extraProactiveMessages: store.settings.enableExtraProactiveMessages = flag
             }

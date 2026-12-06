@@ -6,16 +6,30 @@ public enum ChineseTimeParser {
         public let date: Date
         public let hasExplicitDay: Bool
         public let hasExplicitTime: Bool
+        public let isRelativeCountdown: Bool
         public let matchedSubstrings: [String]
     }
 
-    /// 解析文本中的日期时间（支持继承上下文日期）
+    /// 解析文本中的日期时间（支持继承上下文日期、相对倒计时、模糊时段）
     public static func parseDateTime(
         from text: String,
         referenceDate: Date = Date(),
         inheritedDay: Date? = nil,
         calendar: Calendar = .current
     ) -> ParsedDateTime? {
+        // 0. 相对倒计时时间：如“3分钟后”、“五分钟之后”、“半小时以后”、“过5分钟”
+        if (text.contains("后") || text.contains("过")),
+           let relMatch = firstMatch(pattern: "(?:过\\s*)?(半个?小时|[0-9一二两三四五六七八九十]{1,3}\\s*(?:分钟|分|个?小时|天))\\s*(?:之?后|以后)?", in: text),
+           let secs = parseDurationSeconds(from: relMatch.groups[1]) {
+            return ParsedDateTime(
+                date: referenceDate.addingTimeInterval(secs),
+                hasExplicitDay: true,
+                hasExplicitTime: true,
+                isRelativeCountdown: true,
+                matchedSubstrings: [relMatch.full]
+            )
+        }
+
         var matched: [String] = []
         var targetDay = inheritedDay ?? calendar.startOfDay(for: referenceDate)
         var hasExplicitDay = false
@@ -97,6 +111,22 @@ public enum ChineseTimeParser {
                 }
             }
         }
+        // 3c. 仅说了模糊时段（如“下午健身”、“晚上看书”）
+        else {
+            let fuzzyPeriods: [(String, Int, Int)] = [
+                ("凌晨", 1, 0), ("早上", 8, 30), ("早晨", 8, 30), ("上午", 9, 30),
+                ("中午", 12, 0), ("下午", 15, 0), ("傍晚", 18, 0), ("晚上", 20, 0), ("今晚", 20, 0)
+            ]
+            for (kw, fh, fm) in fuzzyPeriods {
+                if text.contains(kw) {
+                    hour = fh
+                    minute = fm
+                    hasExplicitTime = true
+                    matched.append(kw)
+                    break
+                }
+            }
+        }
 
         guard hasExplicitDay || hasExplicitTime else {
             return nil
@@ -120,6 +150,7 @@ public enum ChineseTimeParser {
             date: finalDate,
             hasExplicitDay: hasExplicitDay,
             hasExplicitTime: hasExplicitTime,
+            isRelativeCountdown: false,
             matchedSubstrings: matched
         )
     }

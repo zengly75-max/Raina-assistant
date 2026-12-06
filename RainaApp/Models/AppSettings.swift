@@ -3,7 +3,7 @@ import Foundation
 /// 全局应用设置（需求2、3、5、6、8：全部支持语音修改）
 public struct AppSettings: Codable, Equatable, Sendable {
     // MARK: - 提醒方式与音效（需求2）
-    public var defaultReminderMode: ReminderMode = .appNotification
+    public var defaultReminderMode: ReminderMode = .appleCalendar
     public var soundEnabled: Bool = true
     public var selectedSound: SoundOption = .defaultChime
     /// 手机处于静音状态时自动改为震动提醒
@@ -30,13 +30,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var enableExtraProactiveMessages: Bool = false
 
     // MARK: - 健康与热量参数（需求5、6）
-    /// 每日目标消耗/基础热量（用于计算热量缺口，默认 2000 kcal）
-    public var dailyCalorieExpenditureTarget: Int = 2000
+    /// 每日目标摄入热量区间下限/上限（默认 1300-1400 大卡）
+    public var dailyCalorieMin: Int = 1300
+    public var dailyCalorieMax: Int = 1400
+    /// 兼容保留：每日参考消耗目标
+    public var dailyCalorieExpenditureTarget: Int = 1400
+    /// 默认日程时长（分钟，默认 30 分钟）
+    public var defaultDurationMinutes: Int = 30
     /// 轻断食进食时间窗（小时，默认 8 小时）
     public var eatingWindowHours: Double = 8.0
-    /// 默认下班时间（小时、分钟，用于主动向用户确认是否已下班）
-    public var defaultWorkOffHour: Int = 18
-    public var defaultWorkOffMinute: Int = 30
+    /// 工作日开始主动询问下班的小时（默认 21 点，每小时问一次）
+    public var workOffAskStartHour: Int = 21
+    /// 默认下班时间（小时、分钟）
+    public var defaultWorkOffHour: Int = 21
+    public var defaultWorkOffMinute: Int = 0
     /// 下班后多久提醒洗澡（分钟，默认 40 分钟）
     public var showerDelayMinutesAfterWorkOff: Int = 40
     /// 每日日报与晚安提醒时间（默认 23:00）

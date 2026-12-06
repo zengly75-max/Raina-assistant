@@ -7,7 +7,7 @@ struct ContentView: View {
     var body: some View {
         @Bindable var bindableCoordinator = coordinator
 
-        ZStack(alignment: .bottomTrailing) {
+        ZStack(alignment: .bottom) {
             TabView {
                 TodayDashboardView()
                     .tabItem {
@@ -30,30 +30,49 @@ struct ContentView: View {
                     }
             }
 
-            // 全局一键离线语音悬浮按钮
+            // 底部唯一超大号居中离线语音主按钮（点一下直接说话，不用弹键盘）
             Button {
                 showVoiceSheet = true
             } label: {
-                Image(systemName: "mic.fill")
-                    .font(.title2.bold())
-                    .foregroundStyle(.white)
-                    .frame(width: 58, height: 58)
-                    .background(
-                        LinearGradient(
-                            colors: [.indigo, .purple],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
+                HStack(spacing: 8) {
+                    Image(systemName: "mic.fill")
+                        .font(.title3.bold())
+                    Text("按住 / 点击离线语音录日程")
+                        .font(.headline)
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(
+                    LinearGradient(
+                        colors: [.indigo, .purple],
+                        startPoint: .leading,
+                        endPoint: .trailing
                     )
-                    .clipShape(Circle())
-                    .shadow(color: .indigo.opacity(0.35), radius: 8, x: 0, y: 4)
+                )
+                .clipShape(Capsule())
+                .shadow(color: .indigo.opacity(0.45), radius: 10, x: 0, y: 4)
             }
-            .padding(.trailing, 20)
-            .padding(.bottom, 72)
-            .accessibilityLabel("语音指令")
+            .padding(.horizontal, 20)
+            .padding(.bottom, 62)
+            .accessibilityLabel("离线语音指令")
         }
         .sheet(isPresented: $showVoiceSheet) {
             VoiceAssistantSheet()
+        }
+        .sheet(isPresented: $bindableCoordinator.shouldShowMorningGreetingModal) {
+            MorningGreetingSheet()
+        }
+        .sheet(isPresented: $bindableCoordinator.shouldShowBathReportModal) {
+            BathAndBoyfriendReportSheet()
+        }
+        .alert("下班啦，语音说说今天吃了什么？", isPresented: $bindableCoordinator.shouldShowEveningCaloriePrompt) {
+            Button("🎙️ 立刻语音记录热量") {
+                showVoiceSheet = true
+            }
+            Button("稍后再记", role: .cancel) {}
+        } message: {
+            Text("目标是每天 \(coordinator.store.settings.dailyCalorieMin)-\(coordinator.store.settings.dailyCalorieMax) 大卡，大概说说吃了什么，我帮你估算并给出明天饮食微调建议～")
         }
         .alert(
             "检测到日程时间重叠",

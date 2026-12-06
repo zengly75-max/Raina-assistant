@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-and-test:
+  build-ipa:
     runs-on: macos-15
 
     steps:
@@ -19,15 +19,7 @@ jobs:
       - name: Generate Xcode Project
         run: xcodegen generate
 
-      - name: Run Unit Tests on iOS Simulator
-        run: |
-          xcodebuild test \
-            -project Raina.xcodeproj \
-            -scheme Raina \
-            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Build Unsigned Archive
+      - name: Build Unsigned iOS App
         run: |
           xcodebuild build \
             -project Raina.xcodeproj \

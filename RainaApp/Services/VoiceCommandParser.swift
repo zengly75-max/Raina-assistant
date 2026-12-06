@@ -58,6 +58,7 @@ public enum VoiceCommandParser {
     public static func parse(
         _ rawText: String,
         referenceDate: Date = Date(),
+        defaultDurationMinutes: Int = 30,
         calendar: Calendar = .current
     ) -> VoiceIntent {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -85,11 +86,12 @@ public enum VoiceCommandParser {
             return .deleteSchedule(keyword: keyword)
         }
 
-        if text.contains("推迟") || text.contains("延后") || text.contains("顺延") {
+        let postponeTriggers = ["推迟", "延后", "顺延", "延迟", "晚点", "晚了", "往后挪", "后延"]
+        if postponeTriggers.contains(where: { text.contains($0) }) {
             let delay = ChineseTimeParser.parseDurationSeconds(from: text)
             let newDate = delay == nil ? ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date : nil
             let keyword = extractPostponeKeyword(from: text)
-            return .postponeSchedule(keyword: keyword, delaySeconds: delay, newDate: newDate)
+            return .postponeSchedule(keyword: keyword.isEmpty ? text : keyword, delaySeconds: delay, newDate: newDate)
         }
 
         if (text.contains("修改") || text.contains("改到") || text.contains("改成")) && !text.contains("设置") {
@@ -104,9 +106,26 @@ public enum VoiceCommandParser {
         }
 
         // 5. 长语音自动拆成多条日程（需求1）
-        let schedules = splitAndParseSchedules(from: text, referenceDate: referenceDate, calendar: calendar)
+        let schedules = splitAndParseSchedules(
+            from: text,
+            referenceDate: referenceDate,
+            defaultDurationMinutes: defaultDurationMinutes,
+            calendar: calendar
+        )
         if !schedules.isEmpty {
             return .createSchedules(schedules)
+        }
+
+        // 6. 兜底待办（未提时间时安排在30分钟后）
+        if text.count >= 2 {
+            let fallbackStart = referenceDate.addingTimeInterval(30 * 60)
+            let fallbackItem = ScheduleItem(
+                title: ChineseTimeParser.cleanScheduleTitle(from: text, matchedTimeStrings: []),
+                startDate: fallbackStart,
+                endDate: fallbackStart.addingTimeInterval(TimeInterval(defaultDurationMinutes * 60)),
+                notes: "（未指定具体时间，已默认安排在30分钟后）"
+            )
+            return .createSchedules([fallbackItem])
         }
 
         return .unknown(rawText: rawText)
@@ -117,11 +136,16 @@ public enum VoiceCommandParser {
     public static func splitAndParseSchedules(
         from text: String,
         referenceDate: Date = Date(),
+        defaultDurationMinutes: Int = 30,
         calendar: Calendar = .current
     ) -> [ScheduleItem] {
-        // 按语义连接词与句子分隔符切分
+        // 先保护“五分钟之后/半小时以后”不被“之后”误切分
         var normalized = text
-        let separators = ["然后", "接着", "之后", "另外", "还有", "再然后", "；", ";", "。", "\n", "，", ","]
+        for unit in ["分钟", "分", "小时", "天"] {
+            normalized = normalized.replacingOccurrences(of: "\(unit)之后", with: "\(unit)后")
+            normalized = normalized.replacingOccurrences(of: "\(unit)以后", with: "\(unit)后")
+        }
+        let separators = ["再然后", "然后", "接着", "另外", "还有", "；", ";", "。", "\n", "，", ","]
         for sep in separators {
             normalized = normalized.replacingOccurrences(of: sep, with: "|")
         }
@@ -153,8 +177,9 @@ public enum VoiceCommandParser {
             let item = ScheduleItem(
                 title: title,
                 startDate: parsedTime.date,
-                endDate: parsedTime.date.addingTimeInterval(3600),
-                recurrence: recurrence
+                endDate: parsedTime.date.addingTimeInterval(TimeInterval(defaultDurationMinutes * 60)),
+                recurrence: recurrence,
+                leadMinutesOverride: parsedTime.isRelativeCountdown ? 0 : nil
             )
             results.append(item)
         }
@@ -346,10 +371,14 @@ public enum VoiceCommandParser {
 
     private static func extractPostponeKeyword(from text: String) -> String {
         var result = text
-        if let range = result.range(of: "推迟") ?? result.range(of: "延后") ?? result.range(of: "顺延") {
-            result = String(result[..<range.lowerBound])
+        let triggers = ["推迟", "延后", "顺延", "延迟", "晚点", "晚了", "往后挪", "后延"]
+        for t in triggers {
+            if let range = result.range(of: t) {
+                result = String(result[..<range.lowerBound])
+                break
+            }
         }
-        for w in ["把", "将", "我的", "日程", "提醒"] {
+        for w in ["把", "将", "我的", "日程", "提醒", "给", "帮我", "请"] {
             result = result.replacingOccurrences(of: w, with: "")
         }
         return result.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))

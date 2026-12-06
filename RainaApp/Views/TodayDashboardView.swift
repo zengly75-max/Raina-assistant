@@ -23,55 +23,28 @@ struct TodayDashboardView: View {
                     .padding(.vertical, 8)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
 
-                    // 起床后 30 分钟内主动询问卡片（需求5）
-                    if coordinator.shouldShowWakeupMealPrompt {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Label("早安！检测到刚起床不久", systemImage: "sunrise.fill")
-                                .font(.headline)
-                                .foregroundStyle(.orange)
-                            Text("今天计划几点开始吃第一顿饭呢？我会据此计算 8 小时进食窗。")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            HStack {
-                                DatePicker("计划首餐", selection: $plannedMealTime, displayedComponents: .hourAndMinute)
-                                    .labelsHidden()
-                                Spacer()
-                                Button("确认计划") {
-                                    coordinator.nutritionEngine.setPlannedFirstMeal(time: plannedMealTime)
-                                    coordinator.shouldShowWakeupMealPrompt = false
-                                    if let deadline = coordinator.nutritionEngine.todayPlan().eatingWindowDeadline(windowHours: coordinator.store.settings.eatingWindowHours) {
-                                        Task {
-                                            await coordinator.reminderOrchestrator.scheduleEatingWindowDeadlineReminder(
-                                                deadline: deadline,
-                                                settings: coordinator.store.settings
-                                            )
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.orange)
-                            }
-                        }
-                        .padding()
-                        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
-                    }
-
                     // 睡眠 & 8小时进食窗摘要卡片
                     HStack(spacing: 12) {
                         sleepSummaryCard
+                            .onTapGesture {
+                                coordinator.shouldShowMorningGreetingModal = true
+                            }
                         eatingWindowCard
                     }
 
-                    // 下班确认与洗澡提醒卡片（需求6）
-                    workOffCard
+                    // 仅工作日显示：18点前“努力搬砖中”，18点后“辛苦啦，下班了吗？”；周末自动隐藏
+                    if !isWeekendToday {
+                        workOffCard
+                    }
 
                     // 今日日程时间轴
                     todayScheduleCard
 
-                    // 23:00 日报预览卡片（需求3）
+                    // 男友口吻晚报预览卡片（需求3）
                     dailyReportPreviewCard
                 }
                 .padding()
+                .padding(.bottom, 76)
             }
             .navigationTitle("Raina 今日")
             .sheet(isPresented: $showWorkOffPicker) {
@@ -125,10 +98,15 @@ struct TodayDashboardView: View {
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    private var isWeekendToday: Bool {
+        let wd = Calendar.current.component(.weekday, from: Date())
+        return wd == 1 || wd == 7
+    }
+
     private var eatingWindowCard: some View {
         let plan = coordinator.nutritionEngine.todayPlan()
         let deadline = plan.eatingWindowDeadline(windowHours: coordinator.store.settings.eatingWindowHours)
-        let deficit = coordinator.nutritionEngine.calorieDeficit(on: Date())
+        let intake = coordinator.nutritionEngine.totalCalories(on: Date())
         return VStack(alignment: .leading, spacing: 6) {
             Label("8h 进食窗", systemImage: "fork.knife")
                 .font(.caption.bold())
@@ -141,7 +119,7 @@ struct TodayDashboardView: View {
                     .font(.title2.bold())
                     .foregroundStyle(.secondary)
             }
-            Text("今日热量缺口 \(deficit) kcal")
+            Text("今日约 \(intake) / \(coordinator.store.settings.dailyCalorieMin)-\(coordinator.store.settings.dailyCalorieMax) 大卡")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -152,27 +130,44 @@ struct TodayDashboardView: View {
 
     private var workOffCard: some View {
         let todayWorkOff = coordinator.store.workOffRecords.first { Calendar.current.isDateInToday($0.date) }
+        let curHour = Calendar.current.component(.hour, from: Date())
         return HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Label("下班与洗漱提醒", systemImage: "briefcase.fill")
-                    .font(.headline)
-                if let record = todayWorkOff {
-                    Text("已于 \(formatTime(record.workOffTime)) 下班 · \(formatTime(record.showerReminderTime)) 提醒洗澡")
+                if curHour < 18 && todayWorkOff == nil {
+                    Label("努力搬砖中 🧱", systemImage: "cup.and.saucer.fill")
+                        .font(.headline)
+                    Text("认真工作的宝贝最棒啦，记得多喝温水，18 点后再来看下班～")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("确认下班后，\(coordinator.store.settings.showerDelayMinutesAfterWorkOff) 分钟后自动提醒洗澡")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Label("辛苦啦，下班了吗？", systemImage: "briefcase.fill")
+                        .font(.headline)
+                    if let record = todayWorkOff {
+                        Text("已于 \(formatTime(record.workOffTime)) 下班 · \(formatTime(record.showerReminderTime)) 洗澡晚报")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("21:00 起每小时主动问下班，下班 \(coordinator.store.settings.showerDelayMinutesAfterWorkOff) 分钟后喊你洗澡")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             Spacer()
-            Button(todayWorkOff == nil ? "我下班了" : "修改") {
-                workOffTime = Date()
-                showWorkOffPicker = true
+            if curHour < 18 && todayWorkOff == nil {
+                Button("喝水打卡 💧") {
+                    SoundAndHapticManager.shared.triggerLightHaptic()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.teal)
+            } else {
+                Button(todayWorkOff == nil ? "我下班了" : "修改") {
+                    workOffTime = Date()
+                    showWorkOffPicker = true
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.indigo)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.indigo)
         }
         .padding()
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
@@ -232,9 +227,16 @@ struct TodayDashboardView: View {
             nutritionEngine: coordinator.nutritionEngine
         )
         return VStack(alignment: .leading, spacing: 8) {
-            Label("每日 23:00 总结日报预览", systemImage: "moon.stars.fill")
-                .font(.headline)
-                .foregroundStyle(.purple)
+            HStack {
+                Label("男友风洗澡晚报预览", systemImage: "moon.stars.fill")
+                    .font(.headline)
+                    .foregroundStyle(.purple)
+                Spacer()
+                Button("弹窗查看") {
+                    coordinator.shouldShowBathReportModal = true
+                }
+                .font(.caption)
+            }
             Text(report)
                 .font(.footnote)
                 .foregroundStyle(.secondary)

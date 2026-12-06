@@ -88,16 +88,45 @@ public final class ScheduleManager {
         store.saveSchedules()
     }
 
-    /// 按关键词查找最匹配的未完成日程
-    public func findSchedule(matching keyword: String) -> ScheduleItem? {
-        let clean = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else {
-            // 若无关键词，返回最近即将到来的未完成日程
-            return store.schedules.first { !$0.isCompleted && $0.endDate >= Date() }
+    /// 按关键词或完整句子智能双向模糊查找最匹配的未完成日程
+    public func findSchedule(matching keyword: String, fullText: String = "") -> ScheduleItem? {
+        let active = store.schedules.filter { !$0.isCompleted }
+        guard !active.isEmpty else { return nil }
+
+        let pool = "\(keyword) \(fullText)".trimmingCharacters(in: .whitespacesAndNewlines)
+        if !pool.isEmpty {
+            if let exact = active.first(where: { (!keyword.isEmpty && $0.title.localizedCaseInsensitiveContains(keyword)) || pool.localizedCaseInsensitiveContains($0.title) }) {
+                return exact
+            }
+            // 二字及以上公共子串评分（如“外卖延迟了推迟10分钟”命中“拿外卖”）
+            var bestItem: ScheduleItem?
+            var bestScore = 0
+            for item in active {
+                let chars = Array(item.title.replacingOccurrences(of: " ", with: ""))
+                var score = 0
+                if chars.count >= 2 {
+                    for len in stride(from: min(4, chars.count), through: 2, by: -1) {
+                        for i in 0...(chars.count - len) {
+                            let sub = String(chars[i..<(i + len)])
+                            if pool.contains(sub) {
+                                score = max(score, len)
+                            }
+                        }
+                    }
+                }
+                if score > bestScore {
+                    bestScore = score
+                    bestItem = item
+                }
+            }
+            if let bestItem, bestScore >= 2 {
+                return bestItem
+            }
         }
-        return store.schedules.first { item in
-            item.title.localizedCaseInsensitiveContains(clean) || item.notes.localizedCaseInsensitiveContains(clean)
-        }
+
+        // 未指定具体日程时，返回距离当前最近的一条未完成日程
+        let now = Date()
+        return active.min { abs($0.startDate.timeIntervalSince(now)) < abs($1.startDate.timeIntervalSince(now)) }
     }
 
     /// 推迟指定日程

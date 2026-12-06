@@ -13,11 +13,24 @@ public final class ReminderOrchestrator {
     // MARK: - 权限请求
 
     public func requestNotificationPermission() async -> Bool {
+        registerNotificationCategories()
         do {
             return try await notificationCenter.requestAuthorization(options: [.alert, .sound, .badge])
         } catch {
             return false
         }
+    }
+
+    private func registerNotificationCategories() {
+        let executeAction = UNNotificationAction(identifier: "ACTION_EXECUTE", title: "✅ 即刻执行", options: [.foreground])
+        let snoozeAction = UNNotificationAction(identifier: "ACTION_SNOOZE", title: "⏰ 推迟 15 分钟", options: [])
+        let category = UNNotificationCategory(
+            identifier: "RAINA_REMINDER",
+            actions: [executeAction, snoozeAction],
+            intentIdentifiers: [],
+            options: []
+        )
+        notificationCenter.setNotificationCategories([category])
     }
 
     public func requestCalendarPermission() async -> Bool {
@@ -93,27 +106,38 @@ public final class ReminderOrchestrator {
 
     // MARK: - 主动消息调度（需求3、5、6）
 
-    /// 安排每日固定主动消息（中午12点早餐询问、每日23点情绪价值日报+睡觉提醒）
+    /// 安排每日固定主动消息（工作日21/22/23点问下班 + 每日23点男友风晚报）
     public func scheduleDailyProactiveMessages(settings: AppSettings, reportText: String) async {
-        // 1. 中午 12:00 询问早餐时间与食物
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: ["proactive-noon-breakfast"])
-        if settings.enableNoonBreakfastAsk {
-            await scheduleDailyRepeatingNotification(
-                identifier: "proactive-noon-breakfast",
-                title: "午安呀 ☀️",
-                body: "中午 12 点啦！早上几点吃的早餐、吃了些什么呢？告诉我，我帮你记下热量和 8 小时进食窗~",
-                hour: 12,
-                minute: 0,
-                settings: settings
-            )
+        // 1. 仅工作日（周一~周五）21:00 / 22:00 / 23:00 询问下班，周末绝不打扰
+        let workOffIds = (2...6).flatMap { wd in [21, 22, 23].map { "proactive-workoff-\(wd)-\($0)" } }
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: workOffIds)
+        if settings.enableWorkOffAndShowerReminder {
+            for weekday in 2...6 { // 2=周一 ... 6=周五
+                for hour in [21, 22, 23] {
+                    let content = UNMutableNotificationContent()
+                    content.title = "💼 宝贝，\(hour) 点了，下班了吗？"
+                    content.body = "点开确认下班，40 分钟后喊你去洗个热水澡，顺便听你说说今天吃了什么~"
+                    content.categoryIdentifier = "RAINA_REMINDER"
+                    let isMuted = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings)
+                    content.sound = isMuted ? nil : .default
+
+                    var comps = DateComponents()
+                    comps.weekday = weekday
+                    comps.hour = hour
+                    comps.minute = 0
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+                    let req = UNNotificationRequest(identifier: "proactive-workoff-\(weekday)-\(hour)", content: content, trigger: trigger)
+                    try? await notificationCenter.add(req)
+                }
+            }
         }
 
-        // 2. 每日 23:00 总结日报 + 上床睡觉提醒（附带情绪价值）
+        // 2. 每日 23:00 男友口吻总结晚报 + 晚安睡觉提醒
         notificationCenter.removePendingNotificationRequests(withIdentifiers: ["proactive-23pm-report"])
         if settings.enableDailyReport23PM {
             await scheduleDailyRepeatingNotification(
                 identifier: "proactive-23pm-report",
-                title: "🌙 今日 23 点总结与晚安提醒",
+                title: "🌙 宝贝，23 点晚安总结来啦",
                 body: reportText,
                 hour: settings.dailyReportHour,
                 minute: settings.dailyReportMinute,
@@ -168,15 +192,15 @@ public final class ReminderOrchestrator {
         )
     }
 
-    /// 安排下班后 40 分钟洗澡提醒（需求6）
-    public func scheduleShowerReminder(workOffRecord: WorkOffRecord, settings: AppSettings) async {
+    /// 安排下班后 40 分钟洗澡提醒 + 男友口吻晚报（需求3、6）
+    public func scheduleShowerReminder(workOffRecord: WorkOffRecord, reportText: String, settings: AppSettings) async {
         notificationCenter.removePendingNotificationRequests(withIdentifiers: ["proactive-shower"])
-        guard settings.enableWorkOffAndShower, workOffRecord.showerReminderTime > Date() else { return }
+        guard settings.enableWorkOffAndShowerReminder, workOffRecord.showerReminderTime > Date() else { return }
 
         await scheduleLocalNotification(
             identifier: "proactive-shower",
-            title: "🛁 下班 40 分钟啦，该去洗个热水澡了",
-            body: "洗去一天的疲惫，换上舒服的睡衣好好放松一下吧。",
+            title: "🛁 宝贝，该去洗个热水澡啦 · 今日晚报",
+            body: reportText,
             triggerDate: workOffRecord.showerReminderTime,
             settings: settings,
             soundOverride: nil,
@@ -249,6 +273,7 @@ public final class ReminderOrchestrator {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
+        content.categoryIdentifier = "RAINA_REMINDER"
         if timeSensitive {
             content.interruptionLevel = .timeSensitive
         }
