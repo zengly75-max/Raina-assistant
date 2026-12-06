@@ -902,10 +902,12 @@
     }
   }
 
-  // MARK: - URL 导入苹果健康睡眠
+  // MARK: - URL 导入苹果健康睡眠 & 苹果快捷指令直通语音（?voice=xxx）
 
-  function checkURLHealthImport() {
+  function checkURLParams() {
     const params = new URLSearchParams(window.location.search);
+    let handled = false;
+
     if (params.has("wake") || params.has("deep")) {
       const todayStr = getTodayKey();
       const rec = {
@@ -920,6 +922,19 @@
       state.sleepRecords = [rec, ...state.sleepRecords.filter(r => r.date !== todayStr)];
       delete state.morningGreetedDates[todayStr];
       saveState();
+      handled = true;
+    }
+
+    const voiceText = params.get("voice");
+    if (voiceText && voiceText.trim()) {
+      handled = true;
+      setTimeout(() => {
+        openVoiceSheet(`🎙️ 已收到快捷指令语音：“${voiceText.trim()}”`);
+        executeCommand(voiceText.trim());
+      }, 250);
+    }
+
+    if (handled) {
       history.replaceState({}, "", window.location.pathname);
     }
   }
@@ -1444,7 +1459,7 @@
   // MARK: - 启动初始化
 
   window.addEventListener("DOMContentLoaded", () => {
-    checkURLHealthImport();
+    checkURLParams();
     bindEvents();
     renderAll();
     document.getElementById("mealTimeInput").value = toTimeStr(new Date());
