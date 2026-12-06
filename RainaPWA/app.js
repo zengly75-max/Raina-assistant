@@ -501,9 +501,9 @@
         break;
       }
       case "postpone_schedule": {
-        const target = findScheduleByKeyword(intent.keyword);
+        const target = findScheduleByKeyword(intent.keyword, intent.rawText || rawText);
         if (!target) {
-          reply = `未找到与“${intent.keyword}”相关的待办日程。`;
+          reply = "目前没有找到可推迟的待办日程，先语音添加一条日程吧~";
         } else {
           const dur = new Date(target.endISO).getTime() - new Date(target.startISO).getTime();
           const newStart = intent.newDate
@@ -512,12 +512,15 @@
           target.startISO = newStart.toISOString();
           target.endISO = new Date(newStart.getTime() + dur).toISOString();
           saveState();
-          reply = `已将「${target.title}」推迟到 ${toDateInputValue(newStart)} ${toTimeStr(newStart)}。`;
+          autoSyncToAppleCalendarIfNeeded([target]);
+          playReminderSound();
+          reply = `✅ 已将「${target.title}」推迟到 ${toDateInputValue(newStart)} ${toTimeStr(newStart)}！`;
+          showToast(`已推迟「${target.title}」到 ${toTimeStr(newStart)}`);
         }
         break;
       }
       case "edit_schedule": {
-        const target = findScheduleByKeyword(intent.keyword);
+        const target = findScheduleByKeyword(intent.keyword, rawText);
         if (!target || !intent.newDate) {
           reply = "未找到可修改的日程或未听清新的时间。";
         } else {
@@ -530,7 +533,7 @@
         break;
       }
       case "delete_schedule": {
-        const target = findScheduleByKeyword(intent.keyword);
+        const target = findScheduleByKeyword(intent.keyword, rawText);
         if (!target) {
           reply = `未找到要删除的日程“${intent.keyword}”。`;
         } else {
@@ -572,9 +575,43 @@
     renderAll();
   }
 
-  function findScheduleByKeyword(kw) {
-    if (!kw) return state.schedules.find(s => !s.completed);
-    return state.schedules.find(s => !s.completed && (s.title.includes(kw) || (s.notes || "").includes(kw)));
+  function findScheduleByKeyword(kw, fullText = "") {
+    const active = state.schedules.filter(s => !s.completed);
+    if (active.length === 0) return null;
+
+    const searchPool = `${kw || ""} ${fullText || ""}`.trim();
+    if (searchPool) {
+      // 1. 精确包含匹配
+      const exact = active.find(s => (kw && s.title.includes(kw)) || searchPool.includes(s.title));
+      if (exact) return exact;
+
+      // 2. 双向二字及以上公共词匹配（如日程“拿外卖”匹配“外卖延迟了推迟10分钟”）
+      let bestItem = null;
+      let bestScore = 0;
+      for (const item of active) {
+        const title = item.title.replace(/[\s，,。！？]/g, "");
+        let score = 0;
+        for (let len = Math.min(4, title.length); len >= 2; len--) {
+          for (let i = 0; i <= title.length - len; i++) {
+            const sub = title.slice(i, i + len);
+            if (searchPool.includes(sub)) {
+              score = Math.max(score, len);
+            }
+          }
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestItem = item;
+        }
+      }
+      if (bestItem && bestScore >= 2) return bestItem;
+    }
+
+    // 3. 若未提具体日程名（如直接说“推迟10分钟”），自动选择距离当前最近的一条未完成日程
+    const now = Date.now();
+    return [...active].sort((a, b) =>
+      Math.abs(new Date(a.startISO).getTime() - now) - Math.abs(new Date(b.startISO).getTime() - now)
+    )[0];
   }
 
   // MARK: - URL 参数接收苹果健康睡眠数据（供「快捷指令」无缝同步）

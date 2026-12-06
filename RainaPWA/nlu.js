@@ -351,12 +351,12 @@ window.RainaNLU = (() => {
       const kw = text.replace(/(删除|删掉|取消|日程|提醒|的)/g, "").trim();
       return { type: "delete_schedule", keyword: kw };
     }
-    if (text.includes("推迟") || text.includes("延后") || text.includes("顺延")) {
+    if (/推迟|延后|顺延|延迟|晚点|晚了|往后挪|后延/.test(text)) {
       const delayMs = parseDurationMs(text);
       const newDate = delayMs ? null : (parseDateTime(text, referenceDate)?.date || null);
-      const idx = text.search(/推迟|延后|顺延/);
-      const kw = text.slice(0, idx).replace(/(把|将|我的|日程|提醒)/g, "").trim();
-      return { type: "postpone_schedule", keyword: kw, delayMs, newDate };
+      const idx = text.search(/推迟|延后|顺延|延迟|晚点|晚了|往后挪|后延/);
+      const kw = text.slice(0, idx).replace(/(把|将|我的|日程|提醒|给|帮我|请)/g, "").trim();
+      return { type: "postpone_schedule", keyword: kw, rawText: text, delayMs, newDate };
     }
     if ((text.includes("改到") || text.includes("改成") || text.includes("修改")) && !text.includes("设置")) {
       const newDate = parseDateTime(text, referenceDate)?.date || null;
