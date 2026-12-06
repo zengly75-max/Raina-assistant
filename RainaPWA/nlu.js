@@ -52,9 +52,9 @@ window.RainaNLU = (() => {
     let targetDay = inheritedDay ? startOfDay(inheritedDay) : startOfDay(referenceDate);
     let hasExplicitDay = false;
 
-    // 0. 相对延迟时间：如“10分钟后”、“半小时后”、“2小时后”
-    const relAfterMatch = text.match(/(半个?小时|[0-9一二两三四五六七八九十]{1,3}\s*(?:分钟|分|个?小时))之?后/);
-    if (relAfterMatch) {
+    // 0. 相对延迟时间：如“10分钟后”、“五分钟之后”、“半小时以后”、“过5分钟”
+    const relAfterMatch = text.match(/(?:过\s*)?(半个?小时|[0-9一二两三四五六七八九十]{1,3}\s*(?:分钟|分|个?小时|天))\s*(?:之?后|以后)?/);
+    if (relAfterMatch && (text.includes("后") || text.includes("过"))) {
       const ms = parseDurationMs(relAfterMatch[1]);
       if (ms) {
         return {
@@ -197,7 +197,11 @@ window.RainaNLU = (() => {
   }
 
   function splitAndParseSchedules(text, referenceDate = new Date()) {
-    const normalized = text.replace(/(再然后|然后|接着|之后|另外|还有|[；;。\n，,])/g, "|");
+    // 保护“五分钟之后/半小时以后”不被“之后”误切分
+    const protectedText = text
+      .replace(/(分钟|分|小时|天)\s*(之后|以后)/g, "$1后")
+      .replace(/(半个?小时)\s*(之后|以后)/g, "$1后");
+    const normalized = protectedText.replace(/(再然后|然后|接着|另外|还有|[；;。\n，,])/g, "|");
     const segments = normalized.split("|").map(s => s.trim()).filter(Boolean);
     const items = [];
     let inheritedDay = null;

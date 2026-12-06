@@ -1,4 +1,4 @@
-const CACHE_NAME = "raina-offline-v4";
+const CACHE_NAME = "raina-offline-v5";
 const ASSETS = [
   "./",
   "./index.html",
