@@ -164,6 +164,16 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("设置")
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
             .onChange(of: store.settings) { _, _ in
                 store.saveSettings()
                 Task { await coordinator.refreshDailyProactiveSchedules() }

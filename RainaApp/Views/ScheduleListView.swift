@@ -234,7 +234,15 @@ struct ScheduleEditorSheet: View {
                 }
             }
             .navigationTitle(item.title.isEmpty ? "新建日程" : "编辑日程")
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .fontWeight(.semibold)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         if item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

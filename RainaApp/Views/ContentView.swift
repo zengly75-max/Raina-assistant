@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(RainaAssistantCoordinator.self) private var coordinator
+    @State private var selectedTab = 0
     @State private var showVoiceSheet = false
     @State private var isHoldingToSpeak = false
     @State private var editableVoiceDraft = ""
@@ -11,29 +12,35 @@ struct ContentView: View {
         @Bindable var bindableCoordinator = coordinator
 
         ZStack(alignment: .bottom) {
-            TabView {
+            TabView(selection: $selectedTab) {
                 TodayDashboardView()
                     .tabItem {
                         Label("今日", systemImage: "sun.max.fill")
                     }
+                    .tag(0)
 
                 ScheduleListView()
                     .tabItem {
                         Label("日程", systemImage: "calendar")
                     }
+                    .tag(1)
 
                 HealthAndDietView()
                     .tabItem {
                         Label("健康饮食", systemImage: "heart.text.square.fill")
                     }
+                    .tag(2)
 
                 SettingsView()
                     .tabItem {
                         Label("设置", systemImage: "gearshape.fill")
                     }
+                    .tag(3)
             }
             .tint(RainaTheme.primary)
 
+            // 设置页自动隐藏悬浮语音条，绝不遮挡设置项与底部操作
+            if selectedTab != 3 {
             VStack(spacing: 10) {
                 // 实时录音悬浮转写条
                 if isHoldingToSpeak {
@@ -185,6 +192,7 @@ struct ContentView: View {
             }
             .animation(.spring(response: 0.28, dampingFraction: 0.85), value: isHoldingToSpeak)
             .animation(.spring(response: 0.28, dampingFraction: 0.85), value: showEditableConfirmBar)
+            }
         }
         .sheet(isPresented: $showVoiceSheet) {
             VoiceAssistantSheet()
