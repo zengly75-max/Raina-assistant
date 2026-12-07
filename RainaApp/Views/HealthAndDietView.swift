@@ -16,21 +16,29 @@ struct HealthAndDietView: View {
     var body: some View {
         NavigationStack {
             List {
-                // 1. 苹果健康睡眠区块（需求4）
+                // 1. 手机夜间静止传感器自动测睡眠（全离线，无需苹果健康与充电）
                 Section {
                     if coordinator.store.sleepSummaries.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("免费个人证书受苹果限制无法直接读健康，可用「快捷指令」自动化传给 raina://sleep，或手动录入：")
+                            Text("自动通过 iPhone 夜间连续静止平放时段，精准检测你真正放下手机入睡与次日拿起手机醒来的时间（全离线，不依赖苹果健康）：")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             HStack {
-                                Button("手动录入睡眠") { showSleepSheet = true }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(RainaTheme.primary)
-                                Spacer()
-                                Button("尝试同步健康") {
-                                    Task { await coordinator.syncHealthSleepData() }
+                                Button("🌙 立即检测昨晚睡眠") {
+                                    Task {
+                                        await coordinator.syncHealthSleepData()
+                                        if coordinator.store.sleepSummaries.isEmpty {
+                                            coordinator.showToast("暂未检测到昨晚 ≥2 小时的连续静止记录，请确认已允许「运动与健身」权限或先手动录入", durationSeconds: 6.0)
+                                        } else {
+                                            coordinator.showToast("✅ 已根据手机夜间静止时段自动算好睡眠记录！", durationSeconds: 5.0)
+                                        }
+                                    }
                                 }
+                                .buttonStyle(.borderedProminent)
+                                .tint(RainaTheme.primary)
+                                Spacer()
+                                Button("手动录入") { showSleepSheet = true }
+                                    .buttonStyle(.bordered)
                             }
                         }
                     } else {
@@ -42,14 +50,14 @@ struct HealthAndDietView: View {
                                     Spacer()
                                     Text(String(format: "总睡眠 %.1f h", Double(sleep.totalSleepMinutes) / 60.0))
                                         .font(.subheadline.bold())
-                                        .foregroundStyle(.indigo)
+                                        .foregroundStyle(RainaTheme.primary)
                                 }
                                 if let bed = sleep.bedTime, let wake = sleep.wakeTime {
-                                    Text("入睡 \(formatTime(bed)) · 起床 \(formatTime(wake))")
+                                    Text("放下手机入睡 \(formatTime(bed)) · 拿起醒来 \(formatTime(wake))")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Text("深睡 \(sleep.deepSleepMinutes)m · 浅睡 \(sleep.lightSleepMinutes)m · REM \(sleep.remSleepMinutes)m")
+                                Text("估算深睡 \(sleep.deepSleepMinutes)m · 浅睡 \(sleep.lightSleepMinutes)m · REM \(sleep.remSleepMinutes)m")
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                             }
@@ -58,9 +66,16 @@ struct HealthAndDietView: View {
                     }
                 } header: {
                     HStack {
-                        Text("睡眠记录（纯本地留存）")
+                        Text("夜间静止自动测睡眠（纯本地）")
                         Spacer()
-                        Button("录入") { showSleepSheet = true }
+                        Button("刷新检测") {
+                            Task {
+                                await coordinator.syncHealthSleepData()
+                                coordinator.showToast("✅ 已刷新手机夜间静止睡眠检测", durationSeconds: 4.0)
+                            }
+                        }
+                        .font(.caption)
+                        Button("手动改") { showSleepSheet = true }
                             .font(.caption)
                     }
                 }

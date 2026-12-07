@@ -427,6 +427,7 @@ struct ScheduleEditorSheet: View {
 
 /// 语音识别智能预填表单：支持单条/多条日程切换核对，可微调时间、时长、重复、闹钟、提前分钟与静音震动后再创建
 struct VoiceScheduleConfirmSheet: View {
+    @Environment(RainaAssistantCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
     let originalText: String
     let defaultLeadMinutesProvider: (Date) -> Int
@@ -438,6 +439,7 @@ struct VoiceScheduleConfirmSheet: View {
     @State private var useCustomLead: Bool = false
     @State private var customLeadText: String = "5"
     @State private var intervalDaysText: String = "2"
+    @State private var syncToSystemAlarm: Bool = true
 
     init(
         draft: PendingVoiceScheduleDraft,
@@ -595,6 +597,11 @@ struct VoiceScheduleConfirmSheet: View {
                             }
                         }
 
+                        if items[selectedIndex].reminderModeOverride == .alarmTimer || items[selectedIndex].category == .priority {
+                            Toggle("⏰ 创建后自动写入 iPhone 原生系统闹钟", isOn: $syncToSystemAlarm)
+                                .tint(RainaTheme.warmAccent)
+                        }
+
                         Toggle("自定义提前提醒分钟", isOn: $useCustomLead)
                         if useCustomLead {
                             HStack {
@@ -673,8 +680,18 @@ struct VoiceScheduleConfirmSheet: View {
                     Button("确认创建") {
                         commitCurrentItemFields()
                         let finalItems = items
+                        let shouldLaunchSystemAlarm = syncToSystemAlarm
                         dismiss()
                         onConfirm(finalItems)
+                        if shouldLaunchSystemAlarm,
+                           let alarmItem = finalItems.first(where: { $0.reminderModeOverride == .alarmTimer || $0.category == .priority }) {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(
+                                    title: alarmItem.title,
+                                    date: alarmItem.startDate
+                                )
+                            }
+                        }
                     }
                     .fontWeight(.semibold)
                     .disabled(items.isEmpty)

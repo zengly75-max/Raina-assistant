@@ -96,7 +96,7 @@ struct TodayDashboardView: View {
                 Text("暂无数据")
                     .font(.headline)
                     .foregroundStyle(.secondary)
-                Text("点击健康页同步苹果健康")
+                Text("点击健康页检测夜间静止睡眠")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

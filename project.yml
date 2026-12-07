@@ -39,8 +39,7 @@ targets:
         NSSpeechRecognitionUsageDescription: "Raina 使用设备端离线语音识别来解析您的日程、饮食与设置指令。"
         NSCalendarsUsageDescription: "Raina 可根据您的选择将日程同步至苹果日历并触发日历通知。"
         NSCalendarsFullAccessUsageDescription: "Raina 需要访问您的苹果日历以创建、更新和删除日程提醒。"
-        NSHealthShareUsageDescription: "Raina 仅在本地读取您的苹果健康睡眠数据，用于起床提醒、进食时间窗规划与日报分析，绝不上传云端。"
-        NSHealthUpdateUsageDescription: "Raina 仅用于健康数据权限兼容，不会上传任何个人健康数据。"
+        NSMotionUsageDescription: "Raina 仅在本地读取 iPhone 夜间静止传感器记录，用于精准检测你放下手机入睡与次日拿起手机醒来的时间，全离线不上传云端。"
         UIBackgroundModes:
           - audio
           - fetch
@@ -48,17 +47,12 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - com.raina.assistant.dailyReport
           - com.raina.assistant.sleepCheck
-    entitlements:
-      path: RainaApp/Raina.entitlements
-      properties:
-        com.apple.developer.healthkit: true
-        com.apple.developer.healthkit.access: []
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.raina.assistant.ios
         INFOPLIST_FILE: RainaApp/Info.plist
-        CODE_SIGN_ENTITLEMENTS: RainaApp/Raina.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
 
   RainaTests:
     type: bundle.unit-test
