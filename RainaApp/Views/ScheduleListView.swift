@@ -43,6 +43,12 @@ struct ScheduleListView: View {
                         schedulesProvider: { day in
                             coordinator.scheduleManager.schedules(on: day)
                         },
+                        onSelectDay: { day in
+                            selectedDate = day
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                viewMode = 1
+                            }
+                        },
                         onSelectItem: { item in
                             editingItem = item
                         }
@@ -213,10 +219,20 @@ private struct ScheduleRowView: View {
                             .foregroundStyle(.orange)
                     }
                 }
-                if let actualMins = item.actualDurationMinutes {
-                    Text("实际耗时 \(actualMins) 分钟（计划 \(item.plannedDurationMinutes) 分钟）")
+                if item.isCompleted, let actualMins = item.actualDurationMinutes {
+                    Text("✅ 实耗 \(actualMins) 分钟（计划 \(item.plannedDurationMinutes) 分钟）")
                         .font(.subheadline)
-                        .foregroundStyle(.green)
+                        .foregroundStyle(RainaTheme.sageGreen)
+                } else if !item.isCompleted, let startedAt = item.actualStartTime {
+                    if let over = item.overtimeMinutes() {
+                        Text("⚠️ 进行中 · 已超时 \(over)m（\(formatTime(startedAt)) 开始）")
+                            .font(.subheadline)
+                            .foregroundStyle(.red)
+                    } else {
+                        Text("▶️ 进行中（\(formatTime(startedAt)) 开始）")
+                            .font(.subheadline)
+                            .foregroundStyle(RainaTheme.warmAccent)
+                    }
                 } else {
                     Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))")
                         .font(.subheadline)
@@ -715,17 +731,18 @@ struct VoiceScheduleConfirmSheet: View {
     }
 }
 
-/// 课程表式多日时间轴网格（支持左右滑动查看昨天与未来 7 天，点击任意日程块直接编辑修改）
+/// 课程表式多日时间轴网格（超窄左侧时间轴 + 宽阔日程视野；点击日期表头直接进当天列表，点击日程块直接编辑）
 private struct TimetableGridView: View {
     let days: [Date]
     let schedulesProvider: (Date) -> [ScheduleItem]
+    let onSelectDay: (Date) -> Void
     let onSelectItem: (ScheduleItem) -> Void
 
     private let startHour = 6
     private let endHour = 24
     private let hourHeight: CGFloat = 56
-    private let dayColumnWidth: CGFloat = 112
-    private let timeAxisWidth: CGFloat = 44
+    private let dayColumnWidth: CGFloat = 118
+    private let timeAxisWidth: CGFloat = 24
 
     private var totalGridHeight: CGFloat {
         CGFloat(endHour - startHour) * hourHeight
@@ -734,42 +751,52 @@ private struct TimetableGridView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
             HStack(alignment: .top, spacing: 0) {
-                // 左侧固定小时刻度轴
+                // 左侧超窄固定小时刻度轴（仅 24pt 宽，把最大视野留给右侧课程表）
                 VStack(spacing: 0) {
                     Color.clear.frame(height: 50)
                     ForEach(startHour..<endHour, id: \.self) { hour in
-                        Text(String(format: "%02d:00", hour))
-                            .font(.caption2)
+                        Text("\(hour)")
+                            .font(.system(size: 10, weight: .medium, design: .rounded))
                             .foregroundStyle(.secondary)
                             .frame(width: timeAxisWidth, height: hourHeight, alignment: .topTrailing)
-                            .padding(.trailing, 4)
+                            .padding(.trailing, 3)
                     }
                 }
 
                 // 右侧横向可滑动课程表列
                 ScrollView(.horizontal, showsIndicators: true) {
                     VStack(spacing: 0) {
-                        // 星期日期表头
+                        // 星期日期表头（点击直接进入当天每日列表）
                         HStack(spacing: 0) {
                             ForEach(days, id: \.self) { day in
                                 let isToday = Calendar.current.isDateInToday(day)
-                                VStack(spacing: 2) {
-                                    Text(dayHeaderLabel(day))
-                                        .font(.caption2.weight(isToday ? .bold : .regular))
-                                        .foregroundStyle(isToday ? RainaTheme.primary : .secondary)
-                                    Text(shortMD(day))
-                                        .font(.subheadline.weight(isToday ? .bold : .medium))
-                                        .foregroundStyle(isToday ? .white : .primary)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2)
-                                        .background(isToday ? RainaTheme.primary : Color.clear, in: Capsule())
+                                Button {
+                                    onSelectDay(day)
+                                } label: {
+                                    VStack(spacing: 2) {
+                                        HStack(spacing: 2) {
+                                            Text(dayHeaderLabel(day))
+                                                .font(.caption2.weight(isToday ? .bold : .regular))
+                                                .foregroundStyle(isToday ? RainaTheme.primary : .secondary)
+                                            Image(systemName: "chevron.right")
+                                                .font(.system(size: 8, weight: .semibold))
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                        Text(shortMD(day))
+                                            .font(.subheadline.weight(isToday ? .bold : .medium))
+                                            .foregroundStyle(isToday ? .white : .primary)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 2)
+                                            .background(isToday ? RainaTheme.primary : Color.clear, in: Capsule())
+                                    }
+                                    .frame(width: dayColumnWidth, height: 50)
+                                    .background(Color(.secondarySystemBackground).opacity(0.6))
+                                    .overlay(
+                                        Rectangle()
+                                            .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+                                    )
                                 }
-                                .frame(width: dayColumnWidth, height: 50)
-                                .background(Color(.secondarySystemBackground).opacity(0.6))
-                                .overlay(
-                                    Rectangle()
-                                        .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
-                                )
+                                .buttonStyle(.plain)
                             }
                         }
 
@@ -808,11 +835,13 @@ private struct TimetableGridView: View {
                                         .offset(y: nowY - 3)
                                     }
 
-                                    // 渲染当天所有日程色块（点击直接编辑）
+                                    // 渲染当天所有日程色块（支持显示进行中/超时/已完成，点击直接编辑）
                                     ForEach(dayItems) { item in
                                         let topY = yPosition(for: item.startDate)
-                                        let blockHeight = max(36, CGFloat(item.plannedDurationMinutes) / 60.0 * hourHeight)
-                                        let color = categoryColor(item.category)
+                                        let blockHeight = max(38, CGFloat(item.plannedDurationMinutes) / 60.0 * hourHeight)
+                                        let isInProgress = !item.isCompleted && item.actualStartTime != nil
+                                        let overMins = item.overtimeMinutes()
+                                        let color = isInProgress ? RainaTheme.warmAccent : categoryColor(item.category)
 
                                         Button {
                                             onSelectItem(item)
@@ -821,21 +850,33 @@ private struct TimetableGridView: View {
                                                 HStack(spacing: 3) {
                                                     if item.isCompleted {
                                                         Text("✅").font(.system(size: 10))
+                                                    } else if isInProgress {
+                                                        Text(overMins != nil ? "⚠️" : "▶️").font(.system(size: 10))
                                                     }
                                                     Text(item.title)
                                                         .font(.caption.weight(.semibold))
-                                                        .lineLimit(blockHeight > 52 ? 2 : 1)
+                                                        .lineLimit(blockHeight > 54 ? 2 : 1)
                                                         .strikethrough(item.isCompleted)
                                                 }
-                                                Text("\(hmString(item.startDate))-\(hmString(item.endDate))")
-                                                    .font(.system(size: 10))
-                                                    .opacity(0.82)
+                                                if isInProgress {
+                                                    Text(overMins != nil ? "进行中·超时\(overMins!)m" : "进行中 · \(hmString(item.startDate))")
+                                                        .font(.system(size: 10, weight: .semibold))
+                                                        .foregroundStyle(overMins != nil ? .red : RainaTheme.warmAccent)
+                                                } else {
+                                                    Text("\(hmString(item.startDate))-\(hmString(item.endDate))")
+                                                        .font(.system(size: 10))
+                                                        .opacity(0.82)
+                                                }
                                             }
                                             .foregroundStyle(color)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 4)
                                             .frame(width: dayColumnWidth - 8, height: blockHeight - 2, alignment: .topLeading)
-                                            .background(color.opacity(item.isCompleted ? 0.08 : 0.16), in: RoundedRectangle(cornerRadius: 8))
+                                            .background(color.opacity(item.isCompleted ? 0.08 : (isInProgress ? 0.22 : 0.16)), in: RoundedRectangle(cornerRadius: 8))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 8)
+                                                    .stroke(isInProgress ? color.opacity(0.7) : Color.clear, lineWidth: 1.2)
+                                            )
                                             .overlay(
                                                 HStack {
                                                     RoundedRectangle(cornerRadius: 2)

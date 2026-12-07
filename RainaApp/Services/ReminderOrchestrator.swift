@@ -252,10 +252,12 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         try? await notificationCenter.add(request)
     }
 
-    /// 仅停止该日程的后续连环震动/闹钟提醒（保留结束确认通知与苹果日历）
+    /// 停止该日程的所有开始/连环提醒（同时清除通知中心里前面已经弹出的旧开始弹窗，保留结束确认通知与苹果日历）
     public func stopBurstRemindersOnly(for id: UUID) {
         let burstIds = (1...10).map { "schedule-\(id.uuidString)-burst-\($0)" }
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: burstIds)
+        let allStartIds = ["schedule-\(id.uuidString)", "alarm-\(id.uuidString)"] + burstIds
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: allStartIds)
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: allStartIds)
     }
 
     /// 彻底清除该日程所有待发通知 + 锁屏/通知中心里已弹出未读的旧弹窗

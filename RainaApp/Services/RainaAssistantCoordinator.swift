@@ -441,18 +441,20 @@ public final class RainaAssistantCoordinator {
         showToast("⏰ 已延迟 \(mins) 分钟至 \(fmt.string(from: updated.startDate))，原时间不再重复提醒", durationSeconds: 5.0)
     }
 
-    /// 计时任务：记录实际开始时间（用于统计任务真实耗时与效率）
+    /// 计时任务：记录实际开始时间，并立即清除通知中心里前面已弹出的旧开始/连环提醒
     @MainActor
     public func startTimedTask(id: UUID) {
         guard let idx = store.schedules.firstIndex(where: { $0.id == id }) else { return }
+        reminderOrchestrator.stopBurstRemindersOnly(for: id)
         store.schedules[idx].actualStartTime = Date()
         store.schedules[idx].actualEndTime = nil
+        store.schedules[idx].isRolledOverPending = false
         store.schedules[idx].updatedAt = Date()
         store.saveSchedules()
         SoundAndHapticManager.shared.triggerLightHaptic()
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
-        assistantFeedback = "▶️ 「\(store.schedules[idx].title)」已于 \(fmt.string(from: Date())) 开始计时，加油！"
+        assistantFeedback = "▶️ 「\(store.schedules[idx].title)」已于 \(fmt.string(from: Date())) 开始计时，旧提醒已自动清除！"
     }
 
     /// 切换日程完成状态：支持指定实际完成时间（默认刚刚完成），清除锁屏未读旧提醒、同步苹果日历打勾 ✅，并弹出 5 秒完成反馈
