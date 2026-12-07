@@ -487,16 +487,8 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let newCal = EKCalendar(for: .event, eventStore: eventStore)
         newCal.title = title
         newCal.source = source
-        switch category {
-        case .work:
-            newCal.cgColor = UIColor(red: 0.431, green: 0.498, blue: 0.569, alpha: 1.0).cgColor // 雾蓝灰
-        case .instant:
-            newCal.cgColor = UIColor(red: 0.420, green: 0.557, blue: 0.471, alpha: 1.0).cgColor // 鼠尾草绿
-        case .life:
-            newCal.cgColor = UIColor(red: 0.776, green: 0.545, blue: 0.467, alpha: 1.0).cgColor // 暖陶土
-        case .priority:
-            newCal.cgColor = UIColor(red: 0.760, green: 0.420, blue: 0.420, alpha: 1.0).cgColor // 莫兰迪玫瑰砖红
-        }
+        let rgb = category.rgbTuple
+        newCal.cgColor = UIColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 1.0).cgColor
         do {
             try eventStore.saveCalendar(newCal, commit: true)
             return newCal

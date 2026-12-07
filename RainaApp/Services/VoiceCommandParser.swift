@@ -408,7 +408,7 @@ public enum VoiceCommandParser {
         return (.timedTask, TimeInterval(max(5, defaultMinutes) * 60))
     }
 
-    /// 智能识别日程分类（用于苹果日历自动分色）
+    /// 智能识别 6 大日程分类（工作/学习/运动/生活/瞬间/重要，用于高区分度分色）
     public static func inferCategory(from rawSegment: String, title: String, kind: ScheduleKind) -> ScheduleCategory {
         let combined = "\(rawSegment) \(title)"
         let urgentKeywords = ["重要", "紧急", "必须", "千万", "截止", "答辩", "面试", "飞机", "高铁", "火车", "航班", "闹钟"]
@@ -418,7 +418,15 @@ public enum VoiceCommandParser {
         if kind == .instant {
             return .instant
         }
-        let workKeywords = ["开会", "会议", "方案", "报告", "PPT", "ppt", "代码", "开发", "客户", "复盘", "学习", "复习", "上课", "工作", "汇报", "项目", "邮件"]
+        let sportKeywords = ["健身", "跑步", "运动", "瑜伽", "游泳", "拉伸", "跳绳", "散步", "骑车", "打球", "锻炼", "帕梅拉", "普拉提"]
+        if sportKeywords.contains(where: { combined.contains($0) }) {
+            return .sport
+        }
+        let studyKeywords = ["学习", "复习", "看书", "阅读", "上课", "背单词", "刷题", "论文", "考试", "英语", "课程", "笔记", "自习"]
+        if studyKeywords.contains(where: { combined.contains($0) }) {
+            return .study
+        }
+        let workKeywords = ["开会", "会议", "方案", "报告", "PPT", "ppt", "代码", "开发", "客户", "复盘", "工作", "汇报", "项目", "邮件", "加班", "需求"]
         if workKeywords.contains(where: { combined.contains($0) }) {
             return .work
         }

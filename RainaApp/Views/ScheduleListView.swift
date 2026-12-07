@@ -921,12 +921,8 @@ private struct TimetableGridView: View {
     }
 
     private func categoryColor(_ category: ScheduleCategory) -> Color {
-        switch category {
-        case .work: return RainaTheme.primary
-        case .instant: return RainaTheme.sageGreen
-        case .life: return RainaTheme.warmAccent
-        case .priority: return Color(red: 0.76, green: 0.35, blue: 0.35)
-        }
+        let rgb = category.rgbTuple
+        return Color(red: rgb.r, green: rgb.g, blue: rgb.b)
     }
 
     private func dayHeaderLabel(_ date: Date) -> String {

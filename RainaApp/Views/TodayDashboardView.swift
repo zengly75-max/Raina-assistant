@@ -311,9 +311,20 @@ struct TodayDashboardView: View {
                             }
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 5) {
+                                    let catRGB = item.category.rgbTuple
+                                    let catColor = Color(red: catRGB.r, green: catRGB.g, blue: catRGB.b)
+                                    Circle()
+                                        .fill(catColor)
+                                        .frame(width: 7, height: 7)
                                     Text(item.title)
                                         .strikethrough(item.isCompleted)
                                         .font(.subheadline.weight(.medium))
+                                    Text(item.category.displayName)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(catColor.opacity(0.15), in: Capsule())
+                                        .foregroundStyle(catColor)
                                     if let recText = item.recurrenceBadgeText {
                                         Text("🔁 \(recText)")
                                             .font(.caption2)

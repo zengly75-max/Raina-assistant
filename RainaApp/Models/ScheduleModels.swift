@@ -113,30 +113,48 @@ public enum ScheduleKind: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 }
 
-/// 日程分类（同步到苹果日历时自动匹配不同莫兰迪颜色的子日历）
+/// 日程分类（6 类高区分度专属色：工作/学习/运动/生活/瞬间/重要，同步到苹果日历自动分色）
 public enum ScheduleCategory: String, Codable, CaseIterable, Identifiable, Sendable {
     case work = "work"
-    case instant = "instant"
+    case study = "study"
+    case sport = "sport"
     case life = "life"
+    case instant = "instant"
     case priority = "priority"
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .work: return "💼 工作/学习"
+        case .work: return "💼 工作"
+        case .study: return "📚 学习"
+        case .sport: return "🏃‍♀️ 运动"
+        case .life: return "🌿 生活"
         case .instant: return "⚡ 瞬间提醒"
-        case .life: return "🌿 生活/运动"
         case .priority: return "🌟 重要优先"
         }
     }
 
     public var calendarTitle: String {
         switch self {
-        case .work: return "Raina · 工作学习"
+        case .work: return "Raina · 工作"
+        case .study: return "Raina · 学习"
+        case .sport: return "Raina · 运动"
+        case .life: return "Raina · 生活"
         case .instant: return "Raina · 瞬间提醒"
-        case .life: return "Raina · 生活运动"
         case .priority: return "Raina · 重要优先"
+        }
+    }
+
+    /// 6 类高区分度 RGB（蓝 / 紫 / 橙 / 绿 / 青 / 红）
+    public var rgbTuple: (r: Double, g: Double, b: Double) {
+        switch self {
+        case .work:     return (0.180, 0.427, 0.643) // 靛海深蓝 #2E6DA4
+        case .study:    return (0.482, 0.369, 0.655) // 薰衣草紫 #7B5EA7
+        case .sport:    return (0.878, 0.478, 0.184) // 活力琥珀橙 #E07A2F
+        case .life:     return (0.180, 0.620, 0.459) // 清新薄荷绿 #2E9E75
+        case .instant:  return (0.122, 0.639, 0.694) // 湖水青蓝 #1FA3B1
+        case .priority: return (0.839, 0.271, 0.314) // 珊瑚绯红 #D64550
         }
     }
 }
