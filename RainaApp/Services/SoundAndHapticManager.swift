@@ -74,14 +74,24 @@ public final class SoundAndHapticManager {
         previewPlayer = nil
     }
 
+    /// 强力明显震动（长马达 + 重击最大强度连发，放桌上也能清晰感受到）
     public func triggerVibration(times: Int = 3) {
         let count = min(10, max(1, times))
         for i in 0..<count {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.65) {
+            let baseDelay = Double(i) * 0.90
+            DispatchQueue.main.asyncAfter(deadline: .now() + baseDelay) {
                 AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-                let generator = UINotificationFeedbackGenerator()
-                generator.prepare()
-                generator.notificationOccurred(.warning)
+                let heavy = UIImpactFeedbackGenerator(style: .heavy)
+                heavy.prepare()
+                heavy.impactOccurred(intensity: 1.0)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                    heavy.impactOccurred(intensity: 1.0)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                    let notif = UINotificationFeedbackGenerator()
+                    notif.prepare()
+                    notif.notificationOccurred(.error)
+                }
             }
         }
     }

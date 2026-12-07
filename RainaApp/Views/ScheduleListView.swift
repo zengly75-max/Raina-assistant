@@ -336,6 +336,22 @@ struct ScheduleEditorSheet: View {
                 }
 
                 Section("单条提醒自定义（覆盖全局）") {
+                    Button {
+                        item.reminderModeOverride = .alarmTimer
+                        coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(title: item.title.isEmpty ? "Raina提醒" : item.title, date: item.startDate)
+                    } label: {
+                        HStack {
+                            Image(systemName: "alarm.fill")
+                            Text("⏰ 一键写入 iPhone 原生系统闹钟")
+                                .fontWeight(.semibold)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .foregroundStyle(RainaTheme.warmAccent)
+                    }
+
                     Picker("提醒方式", selection: $item.reminderModeOverride) {
                         Text("跟随全局默认").tag(ReminderMode?.none)
                         ForEach(ReminderMode.allCases) { mode in
@@ -356,7 +372,7 @@ struct ScheduleEditorSheet: View {
                         }
                     }
 
-                    Picker("提示音效", selection: $item.soundOverride) {
+                    Picker("提示音效（点选即试听）", selection: $item.soundOverride) {
                         Text("跟随全局默认").tag(SoundOption?.none)
                         ForEach(SoundOption.allCases) { sound in
                             Text(sound.displayName).tag(SoundOption?.some(sound))
@@ -370,30 +386,9 @@ struct ScheduleEditorSheet: View {
                             SoundAndHapticManager.shared.previewSound(effective)
                         }
                     }
-
-                    Button {
-                        let effective = item.soundOverride ?? coordinator.store.settings.selectedSound
-                        if effective == .muted {
-                            SoundAndHapticManager.shared.triggerVibration(times: coordinator.store.settings.silentVibrationCount)
-                        } else {
-                            SoundAndHapticManager.shared.previewSound(effective)
-                        }
-                    } label: {
-                        Label("🔊 试听当前铃声/震动", systemImage: "speaker.wave.2.fill")
-                            .font(.subheadline)
-                    }
-
-                    Button {
-                        item.reminderModeOverride = .alarmTimer
-                        coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(title: item.title.isEmpty ? "Raina提醒" : item.title, date: item.startDate)
-                    } label: {
-                        Label("⏰ 同步写入 iPhone 原生系统闹钟", systemImage: "alarm.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(RainaTheme.warmAccent)
-                    }
                 }
 
-                // 实际起始/完成时间与耗时修正（支持已完成、进行中、或待处理项直接标完成并填耗时）
+                // 实际起始/完成时间与耗时修正 + 误触复原按钮
                 if item.isCompleted || item.actualStartTime != nil || item.actualEndTime != nil || item.isRolledOverPending {
                     Section("实际起始与完成时间（耗时修正）") {
                         Toggle("标记为已完成", isOn: $item.isCompleted)
@@ -403,6 +398,25 @@ struct ScheduleEditorSheet: View {
                         Text("修正后实际耗时：\(realMins) 分钟")
                             .font(.caption)
                             .foregroundStyle(RainaTheme.sageGreen)
+
+                        Button {
+                            let dur = item.endDate.timeIntervalSince(item.startDate)
+                            if let origStart = item.initialPlannedStartDate {
+                                item.startDate = origStart
+                                item.endDate = origStart.addingTimeInterval(dur)
+                            }
+                            item.actualStartTime = nil
+                            item.actualEndTime = nil
+                            item.isCompleted = false
+                            item.isRolledOverPending = false
+                            onSave(item)
+                            coordinator.showToast("↩️ 已复原「\(item.title)」为未开始状态（恢复原计划时间）", durationSeconds: 5.0)
+                            dismiss()
+                        } label: {
+                            Label("↩️ 误触复原：恢复为未开始（按原计划时间）", systemImage: "arrow.uturn.backward.circle.fill")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(RainaTheme.primary)
+                        }
                     }
                 }
 
@@ -618,16 +632,17 @@ struct VoiceScheduleConfirmSheet: View {
                     }
 
                     Section("闹钟、震动与提前提醒") {
+                        if items[selectedIndex].reminderModeOverride == .alarmTimer || items[selectedIndex].category == .priority {
+                            Toggle("⏰ 创建后自动写入 iPhone 原生系统闹钟", isOn: $syncToSystemAlarm)
+                                .tint(RainaTheme.warmAccent)
+                                .font(.subheadline.weight(.semibold))
+                        }
+
                         Picker("提醒方式 / 闹钟", selection: binding.reminderModeOverride) {
                             Text("跟随全局默认").tag(ReminderMode?.none)
                             ForEach(ReminderMode.allCases) { mode in
                                 Text(mode.displayName).tag(ReminderMode?.some(mode))
                             }
-                        }
-
-                        if items[selectedIndex].reminderModeOverride == .alarmTimer || items[selectedIndex].category == .priority {
-                            Toggle("⏰ 创建后自动写入 iPhone 原生系统闹钟", isOn: $syncToSystemAlarm)
-                                .tint(RainaTheme.warmAccent)
                         }
 
                         Toggle("自定义提前提醒分钟", isOn: $useCustomLead)
@@ -651,7 +666,7 @@ struct VoiceScheduleConfirmSheet: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        Picker("声音 / 仅震动", selection: binding.soundOverride) {
+                        Picker("声音 / 仅震动（点选即试听）", selection: binding.soundOverride) {
                             Text("跟随全局默认").tag(SoundOption?.none)
                             ForEach(SoundOption.allCases) { sound in
                                 Text(sound.displayName).tag(SoundOption?.some(sound))
@@ -660,22 +675,10 @@ struct VoiceScheduleConfirmSheet: View {
                         .onChange(of: items[selectedIndex].soundOverride) { _, newSound in
                             let effective = newSound ?? .defaultChime
                             if effective == .muted {
-                                SoundAndHapticManager.shared.triggerVibration(times: 2)
+                                SoundAndHapticManager.shared.triggerVibration(times: 3)
                             } else {
                                 SoundAndHapticManager.shared.previewSound(effective)
                             }
-                        }
-
-                        Button {
-                            let effective = items[selectedIndex].soundOverride ?? .defaultChime
-                            if effective == .muted {
-                                SoundAndHapticManager.shared.triggerVibration(times: 2)
-                            } else {
-                                SoundAndHapticManager.shared.previewSound(effective)
-                            }
-                        } label: {
-                            Label("🔊 试听所选铃声/震动", systemImage: "speaker.wave.2.fill")
-                                .font(.subheadline)
                         }
                     }
 

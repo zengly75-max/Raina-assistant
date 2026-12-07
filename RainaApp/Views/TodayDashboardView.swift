@@ -452,17 +452,6 @@ struct TodayDashboardView: View {
                                         .foregroundStyle(RainaTheme.warmAccent)
                                 }
 
-                                Button(role: .destructive) {
-                                    coordinator.cancelSchedulePlan(id: item.id)
-                                } label: {
-                                    Label("取消", systemImage: "trash")
-                                        .font(.caption2.weight(.medium))
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4)
-                                        .background(Color.red.opacity(0.10), in: Capsule())
-                                        .foregroundStyle(.red)
-                                }
-
                                 if hasAlarm {
                                     Button {
                                         coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(title: item.title, date: item.startDate)
@@ -497,17 +486,6 @@ struct TodayDashboardView: View {
                                         .padding(.vertical, 5)
                                         .background(RainaTheme.warmAccent.opacity(swipedOverdueItemId == item.id ? 0.30 : 0.16), in: Capsule())
                                         .foregroundStyle(RainaTheme.warmAccent)
-                                }
-
-                                Button(role: .destructive) {
-                                    coordinator.cancelSchedulePlan(id: item.id)
-                                } label: {
-                                    Label("取消", systemImage: "trash")
-                                        .font(.caption2.weight(.semibold))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(Color.red.opacity(swipedOverdueItemId == item.id ? 0.25 : 0.12), in: Capsule())
-                                        .foregroundStyle(.red)
                                 }
 
                                 Button {
