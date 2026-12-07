@@ -46,6 +46,9 @@ struct TodayDashboardView: View {
                     .padding(.vertical, 8)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
 
+                    // 今日公历 · 星期 · 农历 · 二十四节气 · 老黄历宜忌卡片
+                    dailyAlmanacCard
+
                     // 睡眠 & 8小时进食窗摘要卡片
                     HStack(spacing: 12) {
                         sleepSummaryCard
@@ -100,6 +103,78 @@ struct TodayDashboardView: View {
                 .presentationDetents([.height(260)])
             }
         }
+    }
+
+    private var dailyAlmanacCard: some View {
+        let info = ChineseAlmanacHelper.info(for: Date())
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(info.solarDateText)
+                            .font(.headline.bold())
+                            .foregroundStyle(.primary)
+                        Text(info.weekdayText)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(RainaTheme.primary)
+                    }
+                    Text(info.lunarText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(info.solarTermText)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(RainaTheme.primary.opacity(0.14), in: Capsule())
+                        .foregroundStyle(RainaTheme.primary)
+                    Text("黄历 · \(info.jianChuName)")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            Divider().opacity(0.5)
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .top, spacing: 6) {
+                    Text("宜")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background(RainaTheme.sageGreen, in: Circle())
+                    Text(info.yiText)
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                }
+                HStack(alignment: .top, spacing: 6) {
+                    Text("忌")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background(RainaTheme.warmAccent, in: Circle())
+                    Text(info.jiText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(
+                colors: [RainaTheme.primary.opacity(0.10), RainaTheme.sand.opacity(0.08)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 16)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(RainaTheme.primary.opacity(0.18), lineWidth: 1)
+        )
     }
 
     private var sleepSummaryCard: some View {

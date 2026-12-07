@@ -55,6 +55,33 @@ jobs:
         run: |
           mkdir -p build/Payload
           cp -r build/DerivedData/Build/Products/Release-iphoneos/Raina.app build/Payload/
+          # 双保险：将标准通知栏/桌面 AppIcon 实体 PNG 直接写入 Raina.app 并补全 Info.plist 的 CFBundleIcons，彻底杜绝通知栏白网格
+          SRC_ICON="RainaApp/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          APP_DIR="build/Payload/Raina.app"
+          if [ -f "$SRC_ICON" ]; then
+            sips -z 40 40   "$SRC_ICON" --out "$APP_DIR/AppIcon20x20@2x.png" >/dev/null
+            sips -z 60 60   "$SRC_ICON" --out "$APP_DIR/AppIcon20x20@3x.png" >/dev/null
+            sips -z 58 58   "$SRC_ICON" --out "$APP_DIR/AppIcon29x29@2x.png" >/dev/null
+            sips -z 87 87   "$SRC_ICON" --out "$APP_DIR/AppIcon29x29@3x.png" >/dev/null
+            sips -z 80 80   "$SRC_ICON" --out "$APP_DIR/AppIcon40x40@2x.png" >/dev/null
+            sips -z 120 120 "$SRC_ICON" --out "$APP_DIR/AppIcon40x40@3x.png" >/dev/null
+            sips -z 120 120 "$SRC_ICON" --out "$APP_DIR/AppIcon60x60@2x.png" >/dev/null
+            sips -z 180 180 "$SRC_ICON" --out "$APP_DIR/AppIcon60x60@3x.png" >/dev/null
+            python3 -c '
+          import plistlib
+          p = "build/Payload/Raina.app/Info.plist"
+          with open(p, "rb") as f:
+              info = plistlib.load(f)
+          info["CFBundleIcons"] = {
+              "CFBundlePrimaryIcon": {
+                  "CFBundleIconName": "AppIcon",
+                  "CFBundleIconFiles": ["AppIcon20x20", "AppIcon29x29", "AppIcon40x40", "AppIcon60x60"]
+              }
+          }
+          with open(p, "wb") as f:
+              plistlib.dump(info, f)
+          '
+          fi
           cd build
           zip -r Raina-unsigned.ipa Payload
 

@@ -263,7 +263,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v4.2 · 16色莫兰迪换肤版")
+                        Text("v4.3 · 老黄历与图标修复版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
