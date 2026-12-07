@@ -86,7 +86,7 @@ struct TodayDashboardView: View {
         return VStack(alignment: .leading, spacing: 6) {
             Label("昨晚睡眠", systemImage: "bed.double.fill")
                 .font(.caption.bold())
-                .foregroundStyle(.indigo)
+                .foregroundStyle(RainaTheme.secondary)
             if let sleep = latestSleep {
                 Text(String(format: "%.1f 小时", Double(sleep.totalSleepMinutes) / 60.0))
                     .font(.title2.bold())
@@ -119,7 +119,7 @@ struct TodayDashboardView: View {
         return VStack(alignment: .leading, spacing: 6) {
             Label("8h 进食窗", systemImage: "fork.knife")
                 .font(.caption.bold())
-                .foregroundStyle(.teal)
+                .foregroundStyle(RainaTheme.sageGreen)
             if let deadline {
                 Text("截止 \(formatTime(deadline))")
                     .font(.title2.bold())
@@ -168,14 +168,14 @@ struct TodayDashboardView: View {
                     SoundAndHapticManager.shared.triggerLightHaptic()
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.teal)
+                .tint(RainaTheme.sageGreen)
             } else {
                 Button(todayWorkOff == nil ? "我下班了" : "修改") {
                     workOffTime = Date()
                     showWorkOffPicker = true
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.indigo)
+                .tint(RainaTheme.primary)
             }
         }
         .padding()
@@ -213,7 +213,7 @@ struct TodayDashboardView: View {
                                     .font(.caption2)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
-                                    .background((item.kind == .instant ? Color.teal : Color.indigo).opacity(0.15), in: Capsule())
+                                    .background((item.kind == .instant ? RainaTheme.sageGreen : RainaTheme.primary).opacity(0.15), in: Capsule())
                             }
                             if item.kind == .instant {
                                 Text("提醒时间 \(formatTime(item.startDate))")
@@ -244,14 +244,14 @@ struct TodayDashboardView: View {
                             }
                             .font(.caption2.bold())
                             .buttonStyle(.bordered)
-                            .tint(.indigo)
+                            .tint(RainaTheme.primary)
                         } else if !item.isCompleted && item.kind == .instant {
-                            Button("即刻执行") {
+                            Button("即刻完成") {
                                 Task { await coordinator.toggleScheduleComplete(id: item.id) }
                             }
                             .font(.caption2.bold())
                             .buttonStyle(.bordered)
-                            .tint(.teal)
+                            .tint(RainaTheme.sageGreen)
                         }
                         if item.allowOverlapConfirmed {
                             Text("并行")
@@ -279,12 +279,13 @@ struct TodayDashboardView: View {
             HStack {
                 Label("男友风洗澡晚报预览", systemImage: "moon.stars.fill")
                     .font(.headline)
-                    .foregroundStyle(.purple)
+                    .foregroundStyle(RainaTheme.warmAccent)
                 Spacer()
                 Button("弹窗查看") {
                     coordinator.shouldShowBathReportModal = true
                 }
                 .font(.caption)
+                .foregroundStyle(RainaTheme.primary)
             }
             Text(report)
                 .font(.footnote)
@@ -292,7 +293,7 @@ struct TodayDashboardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+        .background(RainaTheme.sand.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func formatTime(_ date: Date) -> String {

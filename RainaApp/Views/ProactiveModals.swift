@@ -38,7 +38,7 @@ struct MorningGreetingSheet: View {
                         .padding(.vertical, 12)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.indigo)
+                .tint(RainaTheme.primary)
 
                 HStack {
                     Text("自定义推迟")
@@ -116,7 +116,7 @@ struct BathAndBoyfriendReportSheet: View {
                             .padding(.vertical, 12)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.purple)
+                    .tint(RainaTheme.warmAccent)
 
                     HStack {
                         Text("自定义推迟")
@@ -196,7 +196,7 @@ struct ScheduleEndCheckSheet: View {
                         .padding(.vertical, 12)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.green)
+                .tint(RainaTheme.sageGreen)
 
                 HStack {
                     Text("没完成，推迟")
@@ -236,6 +236,107 @@ struct ScheduleEndCheckSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("稍后") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// 日程开始/瞬间行为提醒弹窗（瞬间：即刻完成/自定义推迟；计时：开始计时/自定义推迟/取消）
+struct ScheduleStartActionSheet: View {
+    @Environment(RainaAssistantCoordinator.self) private var coordinator
+    @Environment(\.dismiss) private var dismiss
+    let item: ScheduleItem
+    @State private var postponeMinutes = 10
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.kind == .instant ? "⚡ 瞬间提醒：\(item.title)" : "⏱️ 准备开始：\(item.title)")
+                        .font(.headline)
+                    Text(item.kind == .instant
+                         ? "这是一个瞬间行为，点「即刻完成」将直接打勾并同步桌面日历。"
+                         : "这是一个计时任务（计划 \(item.plannedDurationMinutes) 分钟），点「开始计时」记录真实开始时间。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RainaTheme.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+
+                if item.kind == .instant {
+                    Button {
+                        Task {
+                            if !item.isCompleted {
+                                await coordinator.toggleScheduleComplete(id: item.id)
+                            }
+                            dismiss()
+                        }
+                    } label: {
+                        Text("✅ 即刻完成（同步桌面日历 ✅）")
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RainaTheme.sageGreen)
+                } else {
+                    Button {
+                        coordinator.startTimedTask(id: item.id)
+                        dismiss()
+                    } label: {
+                        Text("▶️ 立刻开始计时")
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RainaTheme.primary)
+                }
+
+                HStack {
+                    Text("推迟")
+                    TextField("10", value: $postponeMinutes, format: .number)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.center)
+                        .frame(width: 60)
+                        .textFieldStyle(.roundedBorder)
+                    Text("分钟")
+                    Spacer()
+                    Button("⏰ 延迟") {
+                        let secs = TimeInterval(max(1, postponeMinutes) * 60)
+                        if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: secs, newStartDate: nil) {
+                            Task {
+                                _ = await coordinator.reminderOrchestrator.scheduleReminder(for: updated, settings: coordinator.store.settings)
+                            }
+                        }
+                        dismiss()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding()
+                .background(RainaTheme.softCard, in: RoundedRectangle(cornerRadius: 14))
+
+                Button(role: .destructive) {
+                    coordinator.cancelSchedulePlan(id: item.id)
+                    dismiss()
+                } label: {
+                    Text("🗑️ 取消计划")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle(item.kind == .instant ? "瞬间提醒" : "任务开始")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
                 }
             }
         }

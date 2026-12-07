@@ -28,6 +28,7 @@ targets:
       path: RainaApp/Info.plist
       properties:
         CFBundleDisplayName: Raina 助理
+        CFBundleIconName: AppIcon
         CFBundleShortVersionString: "1.0.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}

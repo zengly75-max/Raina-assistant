@@ -89,6 +89,22 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             options: []
         )
 
+        let instantDoneAction = UNNotificationAction(identifier: "ACTION_INSTANT_DONE", title: "✅ 即刻完成", options: [.foreground])
+        let instantCategory = UNNotificationCategory(
+            identifier: "RAINA_INSTANT",
+            actions: [instantDoneAction, snoozeAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        let timedStartAction = UNNotificationAction(identifier: "ACTION_TIMED_START", title: "▶️ 开始计时", options: [.foreground])
+        let timedStartCategory = UNNotificationCategory(
+            identifier: "RAINA_TIMED_START",
+            actions: [timedStartAction, snoozeAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
         let completeAction = UNNotificationAction(identifier: "ACTION_COMPLETE", title: "✅ 已完成", options: [.foreground])
         let postponeEndAction = UNNotificationAction(identifier: "ACTION_POSTPONE_END", title: "⏰ 没完成，推迟 15 分钟", options: [.foreground])
         let cancelPlanAction = UNNotificationAction(identifier: "ACTION_CANCEL_PLAN", title: "🗑️ 取消计划", options: [.destructive, .foreground])
@@ -99,7 +115,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             options: []
         )
 
-        notificationCenter.setNotificationCategories([reminderCategory, endCheckCategory])
+        notificationCenter.setNotificationCategories([reminderCategory, instantCategory, timedStartCategory, endCheckCategory])
     }
 
     public func requestCalendarPermission() async -> Bool {
@@ -127,42 +143,23 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
         // 默认所有新建/更新的日程全部静默同步苹果日历（桌面日历小组件实时同步，无需再次确认）
         let syncedCalendarEventId = await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
+        let notifCategory = item.kind == .instant ? "RAINA_INSTANT" : "RAINA_TIMED_START"
+        let notifTitle = item.kind == .instant ? "⚡ 提醒：\(item.title)" : "⏱️ 准备开始：\(item.title)"
+        let notifBody = item.kind == .instant
+            ? "点开或长按可「即刻完成」或推迟。"
+            : (leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，点开可「开始计时」或推迟。" : "时间到啦，点开可「开始计时」或推迟。")
 
         switch mode {
-        case .appNotification:
+        case .appNotification, .appleCalendar, .alarmTimer:
             await scheduleLocalNotification(
                 identifier: "schedule-\(item.id.uuidString)",
-                title: "即将开始：\(item.title)",
-                body: leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，请提前准备。" : "现在开始！",
+                title: notifTitle,
+                body: notifBody,
                 triggerDate: max(Date().addingTimeInterval(2), triggerDate),
                 settings: settings,
                 soundOverride: sound,
-                timeSensitive: true
-            )
-            return syncedCalendarEventId
-
-        case .appleCalendar:
-            // 本地高优通知双保险，确保 100% 准时响铃弹窗
-            await scheduleLocalNotification(
-                identifier: "schedule-\(item.id.uuidString)",
-                title: "⏰ 日程提醒：\(item.title)",
-                body: leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，请提前准备。" : "现在开始！",
-                triggerDate: max(Date().addingTimeInterval(2), triggerDate),
-                settings: settings,
-                soundOverride: sound,
-                timeSensitive: true
-            )
-            return syncedCalendarEventId
-
-        case .alarmTimer:
-            await scheduleLocalNotification(
-                identifier: "alarm-\(item.id.uuidString)",
-                title: "⏰ 闹钟提醒：\(item.title)",
-                body: leadMinutes > 0 ? "距离开始还有 \(leadMinutes) 分钟" : "时间到了！",
-                triggerDate: max(Date().addingTimeInterval(2), triggerDate),
-                settings: settings,
-                soundOverride: sound,
-                timeSensitive: true
+                timeSensitive: true,
+                categoryIdentifier: notifCategory
             )
             return syncedCalendarEventId
         }
@@ -403,12 +400,13 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         triggerDate: Date,
         settings: AppSettings,
         soundOverride: SoundOption?,
-        timeSensitive: Bool
+        timeSensitive: Bool,
+        categoryIdentifier: String = "RAINA_REMINDER"
     ) async {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.categoryIdentifier = "RAINA_REMINDER"
+        content.categoryIdentifier = categoryIdentifier
         if timeSensitive {
             content.interruptionLevel = .timeSensitive
         }

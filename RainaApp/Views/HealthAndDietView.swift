@@ -26,7 +26,7 @@ struct HealthAndDietView: View {
                             HStack {
                                 Button("手动录入睡眠") { showSleepSheet = true }
                                     .buttonStyle(.borderedProminent)
-                                    .tint(.indigo)
+                                    .tint(RainaTheme.primary)
                                 Spacer()
                                 Button("尝试同步健康") {
                                     Task { await coordinator.syncHealthSleepData() }

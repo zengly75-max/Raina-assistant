@@ -15,7 +15,7 @@ struct SettingsView: View {
                             await coordinator.reminderOrchestrator.sendTestNotificationIn5Seconds(settings: store.settings)
                         }
                     }
-                    .foregroundStyle(.indigo)
+                    .foregroundStyle(RainaTheme.primary)
 
                     Picker("默认提醒方式", selection: $store.settings.defaultReminderMode) {
                         ForEach(ReminderMode.allCases) { mode in

@@ -33,6 +33,8 @@ public final class RainaAssistantCoordinator {
     public var shouldShowBathReportModal: Bool = false
     /// 待用户确认是否完成的“到结束时间”日程
     public var pendingEndCheckItem: ScheduleItem?
+    /// 待用户操作的“到点开始/瞬间行为”提醒弹窗
+    public var pendingStartActionItem: ScheduleItem?
     /// 保留兼容字段
     public var shouldShowWakeupMealPrompt: Bool = false
 
@@ -51,17 +53,23 @@ public final class RainaAssistantCoordinator {
                 let uuidStr = String(identifier.dropFirst(prefix.count))
                 guard let uuid = UUID(uuidString: uuidStr),
                       let item = self.store.schedules.first(where: { $0.id == uuid }) else { return }
-                if actionId == "ACTION_EXECUTE" {
-                    Task { @MainActor in
+                Task { @MainActor in
+                    switch actionId {
+                    case "ACTION_INSTANT_DONE":
+                        if !item.isCompleted {
+                            await self.toggleScheduleComplete(id: uuid)
+                        }
+                    case "ACTION_TIMED_START":
+                        self.startTimedTask(id: uuid)
+                    case "ACTION_EXECUTE":
                         if item.kind == .instant {
-                            // 瞬间行为点“即刻执行”直接标记完成并同步桌面日历 ✅
-                            if !item.isCompleted {
-                                await self.toggleScheduleComplete(id: uuid)
-                            }
+                            if !item.isCompleted { await self.toggleScheduleComplete(id: uuid) }
                         } else {
-                            // 计时任务点“即刻执行”记录实际开始时间开始计时
                             self.startTimedTask(id: uuid)
                         }
+                    default:
+                        // 点击通知直接弹出对应操作大窗（瞬间行为：即刻完成/推迟；计时任务：开始计时/推迟）
+                        self.pendingStartActionItem = item
                     }
                 }
                 return
