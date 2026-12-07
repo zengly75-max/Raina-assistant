@@ -146,6 +146,24 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         }
     }
 
+    /// 同步完成状态到苹果日历（完成后在日历标题前加 ✅ 便于桌面小组件直观查看，取消完成则还原）
+    public func syncCompletionToAppleCalendar(item: ScheduleItem) async {
+        if item.isCompleted {
+            let ids = ["schedule-\(item.id.uuidString)", "alarm-\(item.id.uuidString)"]
+            notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
+        }
+        guard let eventId = item.appleCalendarEventId,
+              let event = eventStore.event(withIdentifier: eventId) else {
+            return
+        }
+        let cleanTitle = item.title.replacingOccurrences(of: "✅ ", with: "")
+        event.title = item.isCompleted ? "✅ \(cleanTitle)" : cleanTitle
+        if item.isCompleted {
+            event.alarms = nil
+        }
+        try? eventStore.save(event, span: .thisEvent, commit: true)
+    }
+
     public func cancelScheduleReminder(for item: ScheduleItem) {
         let ids = ["schedule-\(item.id.uuidString)", "alarm-\(item.id.uuidString)"]
         notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)

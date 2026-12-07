@@ -190,7 +190,7 @@ struct TodayDashboardView: View {
                 ForEach(items) { item in
                     HStack {
                         Button {
-                            coordinator.scheduleManager.toggleComplete(id: item.id)
+                            Task { await coordinator.toggleScheduleComplete(id: item.id) }
                         } label: {
                             Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(item.isCompleted ? .green : .secondary)

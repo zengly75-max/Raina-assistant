@@ -87,7 +87,7 @@ private struct ScheduleRowView: View {
     var body: some View {
         HStack(spacing: 12) {
             Button {
-                coordinator.scheduleManager.toggleComplete(id: item.id)
+                Task { await coordinator.toggleScheduleComplete(id: item.id) }
             } label: {
                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
                     .font(.title3)

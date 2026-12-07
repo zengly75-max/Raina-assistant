@@ -251,6 +251,18 @@ public final class RainaAssistantCoordinator {
         }
     }
 
+    /// 切换日程完成状态，并同步更新苹果日历标题（桌面日历小组件直观显示 ✅）
+    @MainActor
+    public func toggleScheduleComplete(id: UUID) async {
+        scheduleManager.toggleComplete(id: id)
+        if let updated = store.schedules.first(where: { $0.id == id }) {
+            await reminderOrchestrator.syncCompletionToAppleCalendar(item: updated)
+            if !updated.isCompleted {
+                _ = await reminderOrchestrator.scheduleReminder(for: updated, settings: store.settings)
+            }
+        }
+    }
+
     // MARK: - 日程添加与冲突队列（需求1）
 
     @MainActor
