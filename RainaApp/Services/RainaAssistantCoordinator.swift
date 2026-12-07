@@ -228,12 +228,16 @@ public final class RainaAssistantCoordinator {
                 assistantFeedback = "已将「\(updated.title)」推迟到 \(fmt.string(from: updated.startDate))。"
             }
 
-        case .editSchedule(let keyword, let newTitle, let newDate):
+        case .editSchedule(let keyword, let newTitle, let newDate, let newDurationSeconds):
             guard var target = scheduleManager.findSchedule(matching: keyword, fullText: text) else {
                 assistantFeedback = "没有找到需要修改的日程“\(keyword)”。"
                 return
             }
             if let newTitle, !newTitle.isEmpty { target.title = newTitle }
+            if let newDurationSeconds, newDurationSeconds >= 60 {
+                target.kind = .timedTask
+                target.endDate = target.startDate.addingTimeInterval(newDurationSeconds)
+            }
             if let newDate {
                 let dur = target.endDate.timeIntervalSince(target.startDate)
                 target.startDate = newDate
@@ -243,7 +247,7 @@ public final class RainaAssistantCoordinator {
             if conflicts.isEmpty {
                 scheduleManager.updateSchedule(target)
                 _ = await reminderOrchestrator.scheduleReminder(for: target, settings: store.settings)
-                assistantFeedback = "已更新日程「\(target.title)」。"
+                assistantFeedback = "✅ 已更新日程「\(target.title)」（计划时长 \(target.plannedDurationMinutes) 分钟）。"
             } else {
                 let suggested = scheduleManager.suggestNextAvailableStart(
                     after: target.startDate,

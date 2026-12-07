@@ -5,6 +5,7 @@ struct TodayDashboardView: View {
     @State private var plannedMealTime = Date()
     @State private var workOffTime = Date()
     @State private var showWorkOffPicker = false
+    @State private var editingScheduleItem: ScheduleItem?
 
     var body: some View {
         NavigationStack {
@@ -47,6 +48,14 @@ struct TodayDashboardView: View {
                 .padding(.bottom, 76)
             }
             .navigationTitle("Raina 今日")
+            .sheet(item: $editingScheduleItem) { item in
+                ScheduleEditorSheet(initialItem: item) { updated in
+                    coordinator.scheduleManager.updateSchedule(updated)
+                    Task {
+                        _ = await coordinator.reminderOrchestrator.scheduleReminder(for: updated, settings: coordinator.store.settings)
+                    }
+                }
+            }
             .sheet(isPresented: $showWorkOffPicker) {
                 NavigationStack {
                     Form {
@@ -223,6 +232,10 @@ struct TodayDashboardView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            editingScheduleItem = item
                         }
                         Spacer()
                         if !item.isCompleted && item.kind == .timedTask && item.actualStartTime == nil {

@@ -8,8 +8,8 @@ public enum VoiceIntent: Equatable, Sendable {
     case viewSchedules(targetDay: Date?)
     /// 推迟日程（按关键词匹配，指定推迟秒数或具体新时间）
     case postponeSchedule(keyword: String, delaySeconds: TimeInterval?, newDate: Date?)
-    /// 编辑日程（按关键词修改标题或时间）
-    case editSchedule(keyword: String, newTitle: String?, newDate: Date?)
+    /// 编辑日程（按关键词修改标题、开始时间或时长）
+    case editSchedule(keyword: String, newTitle: String?, newDate: Date?, newDurationSeconds: TimeInterval?)
     /// 删除日程（按关键词匹配）
     case deleteSchedule(keyword: String)
     /// 记录计划用餐时间（需求5）
@@ -94,10 +94,11 @@ public enum VoiceCommandParser {
             return .postponeSchedule(keyword: keyword.isEmpty ? text : keyword, delaySeconds: delay, newDate: newDate)
         }
 
-        if (text.contains("修改") || text.contains("改到") || text.contains("改成")) && !text.contains("设置") {
-            let newDate = ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date
-            let keyword = extractTargetKeyword(from: text, actionWords: ["把", "将", "修改", "日程", "改到", "改成", "的"])
-            return .editSchedule(keyword: keyword, newTitle: nil, newDate: newDate)
+        if (text.contains("修改") || text.contains("改到") || text.contains("改成") || text.contains("改为")) && !text.contains("设置") {
+            let newDuration = ChineseTimeParser.parseDurationSeconds(from: text)
+            let newDate = newDuration == nil ? ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date : nil
+            let keyword = extractTargetKeyword(from: text, actionWords: ["把", "将", "修改", "日程", "时长", "改到", "改成", "改为", "的"])
+            return .editSchedule(keyword: keyword, newTitle: nil, newDate: newDate, newDurationSeconds: newDuration)
         }
 
         if text.contains("查看") || text.contains("有什么日程") || text.contains("什么安排") || text.contains("日程表") {

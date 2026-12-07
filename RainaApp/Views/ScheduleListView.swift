@@ -138,15 +138,18 @@ private struct ScheduleRowView: View {
     }
 }
 
-private struct ScheduleEditorSheet: View {
+struct ScheduleEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var item: ScheduleItem
+    @State private var durationMinutes: Int
     @State private var useCustomLead: Bool
     @State private var customLeadMinutes: Int
     let onSave: (ScheduleItem) -> Void
 
     init(initialItem: ScheduleItem, onSave: @escaping (ScheduleItem) -> Void) {
         _item = State(initialValue: initialItem)
+        let initDur = max(5, Int(initialItem.endDate.timeIntervalSince(initialItem.startDate) / 60))
+        _durationMinutes = State(initialValue: initDur)
         _useCustomLead = State(initialValue: initialItem.leadMinutesOverride != nil)
         _customLeadMinutes = State(initialValue: initialItem.leadMinutesOverride ?? 15)
         self.onSave = onSave
@@ -164,8 +167,31 @@ private struct ScheduleEditorSheet: View {
                     }
                     .pickerStyle(.segmented)
                     DatePicker("开始时间", selection: $item.startDate)
+                        .onChange(of: item.startDate) { _, newStart in
+                            if item.kind == .timedTask {
+                                item.endDate = newStart.addingTimeInterval(TimeInterval(max(1, durationMinutes) * 60))
+                            }
+                        }
                     if item.kind == .timedTask {
+                        HStack {
+                            Text("计划时长（分钟）")
+                            Spacer()
+                            TextField("30", value: $durationMinutes, format: .number)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 72)
+                                .textFieldStyle(.roundedBorder)
+                                .onChange(of: durationMinutes) { _, newMins in
+                                    item.endDate = item.startDate.addingTimeInterval(TimeInterval(max(1, newMins) * 60))
+                                }
+                        }
                         DatePicker("结束时间", selection: $item.endDate)
+                            .onChange(of: item.endDate) { _, newEnd in
+                                let mins = Int(newEnd.timeIntervalSince(item.startDate) / 60)
+                                if mins >= 1 && mins != durationMinutes {
+                                    durationMinutes = mins
+                                }
+                            }
                     }
                     Picker("重复规则", selection: $item.recurrence) {
                         ForEach(RecurrenceRule.allCases) { rule in
