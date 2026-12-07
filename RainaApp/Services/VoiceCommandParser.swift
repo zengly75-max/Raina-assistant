@@ -127,6 +127,42 @@ public enum VoiceCommandParser {
             }
         }
 
+        // 4.6 多星期重复语音：如“每周三周日提醒我大扫除 19点开始”、“每周一三五晚上8点健身”
+        let multiWeekdays = ChineseTimeParser.extractAllWeekdays(from: text)
+        if multiWeekdays.count >= 2 {
+            let parsedFull = ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)
+            let timeComps = parsedFull.map { calendar.dateComponents([.hour, .minute], from: $0.date) }
+            let hour = timeComps?.hour ?? 9
+            let minute = timeComps?.minute ?? 0
+            let isWeekly = text.contains("每")
+            let matchedTimes = parsedFull?.matchedSubstrings ?? []
+            let cleanTitle = ChineseTimeParser.cleanScheduleTitle(from: text, matchedTimeStrings: matchedTimes)
+            let (kind, durationSecs) = inferKindAndDuration(from: text, title: cleanTitle, defaultMinutes: defaultDurationMinutes)
+            let category = inferCategory(from: text, title: cleanTitle, kind: kind)
+
+            var multiItems: [ScheduleItem] = []
+            for wd in multiWeekdays {
+                let targetDay = ChineseTimeParser.nextDate(forWeekday: wd.weekday, from: referenceDate, calendar: calendar)
+                var comps = calendar.dateComponents([.year, .month, .day], from: targetDay)
+                comps.hour = hour
+                comps.minute = minute
+                comps.second = 0
+                let startDate = calendar.date(from: comps) ?? targetDay
+                multiItems.append(ScheduleItem(
+                    title: cleanTitle,
+                    startDate: startDate,
+                    endDate: startDate.addingTimeInterval(durationSecs),
+                    kind: kind,
+                    category: category,
+                    recurrence: isWeekly ? .weekly : .none,
+                    reminderModeOverride: category == .priority ? .alarmTimer : nil
+                ))
+            }
+            if !multiItems.isEmpty {
+                return .createSchedules(multiItems)
+            }
+        }
+
         // 5. 长语音自动拆成多条日程（需求1）
         let schedules = splitAndParseSchedules(
             from: text,
@@ -177,10 +213,22 @@ public enum VoiceCommandParser {
             normalized = normalized.replacingOccurrences(of: sep, with: "|")
         }
 
-        let segments = normalized
+        let rawSegments = normalized
             .split(separator: "|")
             .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+
+        // 合并保护：如果某段只有时间没有事件标题（如“19点开始”），合并回前一段，避免把时间与事件拆散
+        var segments: [String] = []
+        for seg in rawSegments {
+            if let prev = segments.last,
+               let timeOnly = ChineseTimeParser.parseDateTime(from: seg, referenceDate: referenceDate, calendar: calendar),
+               ChineseTimeParser.cleanScheduleTitle(from: seg, matchedTimeStrings: timeOnly.matchedSubstrings) == "待办日程" {
+                segments[segments.count - 1] = "\(prev) \(seg)"
+            } else {
+                segments.append(seg)
+            }
+        }
 
         var results: [ScheduleItem] = []
         var inheritedDay: Date? = nil

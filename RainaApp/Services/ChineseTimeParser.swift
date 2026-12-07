@@ -225,20 +225,59 @@ public enum ChineseTimeParser {
         return nil
     }
 
+    /// 提取文本中所有出现的星期（支持“每周三周日”、“每周一、三、五”、“周二和周四”等）
+    public static func extractAllWeekdays(from text: String) -> [(weekday: Int, matched: String)] {
+        var results: [(Int, String)] = []
+        var seen = Set<Int>()
+
+        // 1. 匹配 “每周/周/星期 + 连续多个星期字”，例如 “每周三周日”、“周三、周日”、“周一三五”、“每周六日”
+        if let regex = try? NSRegularExpression(pattern: "(?:每?周|每?星期)([一二三四五六日天])(?:[、,，和与及\\s]*(?:每?周|每?星期)?([一二三四五六日天]))*") {
+            let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+            let matches = regex.matches(in: text, options: [], range: nsRange)
+            for m in matches {
+                guard let fullRange = Range(m.range, in: text) else { continue }
+                let fullStr = String(text[fullRange])
+                for ch in fullStr {
+                    if let wd = chineseWeekdayToCalendarWeekday(String(ch)), !seen.contains(wd) {
+                        seen.insert(wd)
+                        results.append((wd, fullStr))
+                    }
+                }
+            }
+        }
+        return results
+    }
+
+    /// 计算从 referenceDate 起下一个指定 weekday 的零点日期
+    public static func nextDate(forWeekday targetWeekday: Int, from referenceDate: Date, calendar: Calendar = .current) -> Date {
+        let currentWeekday = calendar.component(.weekday, from: referenceDate)
+        var delta = targetWeekday - currentWeekday
+        if delta < 0 { delta += 7 }
+        return calendar.date(byAdding: .day, value: delta, to: calendar.startOfDay(for: referenceDate)) ?? referenceDate
+    }
+
     /// 去除时间与重复词后的标题清洗
     public static func cleanScheduleTitle(from raw: String, matchedTimeStrings: [String]) -> String {
         var title = raw
         for sub in matchedTimeStrings {
             title = title.replacingOccurrences(of: sub, with: "")
         }
+        // 清理残余的“每周X”、“周X”、“星期X”、“开始”等修饰词
+        if let wdRegex = try? NSRegularExpression(pattern: "(?:每?周|每?星期)[一二三四五六日天]+(?:[、,，和与及\\s]*(?:每?周|每?星期)?[一二三四五六日天]+)*") {
+            let range = NSRange(title.startIndex..<title.endIndex, in: title)
+            title = wdRegex.stringByReplacingMatches(in: title, options: [], range: range, withTemplate: "")
+        }
         let fillerPrefixes = [
-            "帮我", "请", "提醒我", "安排", "新建日程", "添加日程", "记录", "我要", "去",
-            "每天", "每日", "每个工作日", "每个周末", "每周", "每月", "然后", "接着", "另外", "还有", "再"
+            "帮我", "请", "提醒我", "安排", "新建日程", "添加日程", "记录", "我要", "去", "开始",
+            "每天", "每日", "每个工作日", "每个周末", "每周", "每月", "每个月", "然后", "接着", "另外", "还有", "再"
         ]
         for prefix in fillerPrefixes {
             title = title.replacingOccurrences(of: prefix, with: "")
         }
         title = title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+        if title.hasPrefix("每") && title.count > 1 {
+            title = String(title.dropFirst())
+        }
         return title.isEmpty ? "待办日程" : title
     }
 
