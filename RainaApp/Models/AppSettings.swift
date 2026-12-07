@@ -44,8 +44,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var dailyReportHour: Int = 23
     public var dailyReportMinute: Int = 0
 
-    // MARK: - 离线与隐私
+    // MARK: - 离线与隐私 & 皮肤
     public var preferOnDeviceSpeechRecognition: Bool = true
+    /// 手动选择的皮肤索引（0~15；nil 表示每天自动轮换 16 天不重复）
+    public var manualThemeIndex: Int? = nil
 
     public init() {}
 
@@ -103,5 +105,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         dailyReportHour = try c.decodeIfPresent(Int.self, forKey: .dailyReportHour) ?? 23
         dailyReportMinute = try c.decodeIfPresent(Int.self, forKey: .dailyReportMinute) ?? 0
         preferOnDeviceSpeechRecognition = try c.decodeIfPresent(Bool.self, forKey: .preferOnDeviceSpeechRecognition) ?? true
+        manualThemeIndex = try c.decodeIfPresent(Int.self, forKey: .manualThemeIndex)
     }
 }

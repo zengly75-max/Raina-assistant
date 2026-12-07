@@ -20,9 +20,27 @@ struct TodayDashboardView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Text("🎨 今日：\(RainaTheme.todayPalette.name)")
-                            .font(.caption)
-                            .foregroundStyle(RainaTheme.primary)
+                        Menu {
+                            Button("✨ 恢复每日自动轮换（16天不重复）") {
+                                coordinator.store.settings.manualThemeIndex = nil
+                                RainaTheme.manualOverrideIndex = nil
+                                coordinator.store.saveSettings()
+                                coordinator.showToast("🎨 已恢复 16 天自动换肤：\(RainaTheme.todayPalette.name)", durationSeconds: 4.0)
+                            }
+                            Divider()
+                            ForEach(RainaTheme.allPalettes) { p in
+                                Button("\(p.id + 1). \(p.name)") {
+                                    coordinator.store.settings.manualThemeIndex = p.id
+                                    RainaTheme.manualOverrideIndex = p.id
+                                    coordinator.store.saveSettings()
+                                    coordinator.showToast("🎨 已切换皮肤：\(p.name)", durationSeconds: 4.0)
+                                }
+                            }
+                        } label: {
+                            Text("🎨 \(RainaTheme.todayPalette.name) ▾")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(RainaTheme.primary)
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)

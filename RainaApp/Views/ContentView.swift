@@ -12,6 +12,7 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var bindableCoordinator = coordinator
+        let _ = coordinator.store.settings.manualThemeIndex
 
         ZStack(alignment: .bottom) {
             TabView(selection: $selectedTab) {
@@ -325,6 +326,9 @@ struct ContentView: View {
             }
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: coordinator.toastMessage)
+        .onAppear {
+            RainaTheme.manualOverrideIndex = coordinator.store.settings.manualThemeIndex
+        }
         .sheet(isPresented: $showVoiceSheet) {
             VoiceAssistantSheet()
         }

@@ -10,6 +10,51 @@ struct SettingsView: View {
 
         NavigationStack {
             Form {
+                Section("🎨 界面皮肤（16 套莫兰迪 · 每日自动轮换或手动切换）") {
+                    Picker("当前主题皮肤", selection: $store.settings.manualThemeIndex) {
+                        Text("✨ 自动每日轮换（16天不重复）").tag(Int?.none)
+                        ForEach(RainaTheme.allPalettes) { p in
+                            Text("\(p.id + 1). \(p.name)").tag(Int?.some(p.id))
+                        }
+                    }
+                    .onChange(of: store.settings.manualThemeIndex) { _, newIdx in
+                        RainaTheme.manualOverrideIndex = newIdx
+                        store.saveSettings()
+                        let name = RainaTheme.todayPalette.name
+                        coordinator.showToast("🎨 已切换皮肤：\(name)", durationSeconds: 4.0)
+                    }
+
+                    // 16 色莫兰迪一键点选色板
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(RainaTheme.allPalettes) { p in
+                                let isCurrent = RainaTheme.todayPalette.id == p.id
+                                Button {
+                                    store.settings.manualThemeIndex = p.id
+                                    RainaTheme.manualOverrideIndex = p.id
+                                    store.saveSettings()
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        Circle()
+                                            .fill(p.primary)
+                                            .frame(width: 28, height: 28)
+                                            .overlay(
+                                                Circle()
+                                                    .stroke(isCurrent ? Color.primary : Color.clear, lineWidth: 2)
+                                                    .padding(-3)
+                                            )
+                                        Text(p.name)
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(isCurrent ? p.primary : .secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+
                 Section("提醒方式与音效（支持语音修改）") {
                     Button("🔔 5 秒后测试响铃弹窗（点完可锁屏测试）") {
                         Task {
@@ -218,7 +263,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v4.1 · 每日莫兰迪换肤版")
+                        Text("v4.2 · 16色莫兰迪换肤版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
