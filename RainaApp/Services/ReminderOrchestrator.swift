@@ -111,18 +111,17 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             return item.appleCalendarEventId
 
         case .appleCalendar:
-            // 双保险：同时写入苹果日历 + 发送 Raina 本地高优通知，确保 100% 准时响铃弹窗
-            let savedEventId = await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
+            // 先立即安排本地高优通知（与 5 秒测试同通道，绝不被日历权限阻塞），再同步写入苹果日历
             await scheduleLocalNotification(
                 identifier: "schedule-\(item.id.uuidString)",
                 title: "⏰ 日程提醒：\(item.title)",
                 body: leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，请提前准备。" : "现在开始！",
-                triggerDate: max(Date().addingTimeInterval(3), triggerDate),
+                triggerDate: max(Date().addingTimeInterval(2), triggerDate),
                 settings: settings,
                 soundOverride: sound,
                 timeSensitive: true
             )
-            return savedEventId
+            return await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
 
         case .alarmTimer:
             // 闹钟/计时器模式：使用 TimeSensitive 高优通知 + 若处于近期则提示快捷指令联动系统闹钟
@@ -340,8 +339,9 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let isMuted = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings, overrideSound: soundOverride)
         content.sound = isMuted ? nil : .default
 
-        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: triggerDate)
-        let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+        // 统一使用 UNTimeIntervalNotificationTrigger（与 5 秒测试通知同通道，最精准可靠）
+        let interval = max(2.0, triggerDate.timeIntervalSinceNow)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
         try? await notificationCenter.add(request)
     }

@@ -218,7 +218,10 @@ public final class RainaAssistantCoordinator {
         }
 
         if addedCount > 0 && pendingConflict == nil {
-            assistantFeedback = "已为你离线创建 \(addedCount) 条日程并安排提醒。"
+            let fmt = DateFormatter()
+            fmt.dateFormat = "HH:mm"
+            let summary = items.map { "「\($0.title)」(\(fmt.string(from: $0.startDate)))" }.joined(separator: "、")
+            assistantFeedback = "✅ 已离线创建 \(addedCount) 条日程：\(summary)，并已安排准时响铃提醒。"
         } else if pendingConflict != nil {
             assistantFeedback = "检测到日程时间重叠，请在弹窗中选择调整时间或保留并行日程。"
         }
