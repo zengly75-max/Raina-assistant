@@ -189,24 +189,40 @@ public enum ChineseTimeParser {
         return nil
     }
 
-    /// 提取重复规则
+    /// 提取重复规则（支持每周、每月、工作日、周末以及每隔 N 天）
     public static func parseRecurrenceRule(from text: String) -> RecurrenceRule {
+        if parseEveryNDaysInterval(from: text) != nil {
+            return .everyNDays
+        }
         if text.contains("每个工作日") || text.contains("工作日重复") || text.contains("工作日") {
             return .weekdays
         }
-        if text.contains("每个周末") || text.contains("周末重复") {
+        if text.contains("每个周末") || text.contains("周末重复") || text.contains("周末") {
             return .weekends
         }
         if text.contains("每天") || text.contains("每日") {
             return .daily
         }
-        if text.contains("每周") {
+        if text.contains("每周") || text.contains("每星期") {
             return .weekly
         }
-        if text.contains("每月") {
+        if text.contains("每月") || text.contains("每个月") {
             return .monthly
         }
         return .none
+    }
+
+    /// 解析“每隔 N 天 / 每两天 / 隔三天 / 每隔两三天”间隔天数
+    public static func parseEveryNDaysInterval(from text: String) -> Int? {
+        if text.contains("两三天") || text.contains("2、3天") || text.contains("2到3天") {
+            return 2
+        }
+        if let m = firstMatch(pattern: "(?:每隔|每|隔)\\s*([0-9一二两三四五六七八九十]{1,2})\\s*天", in: text),
+           let days = parseChineseOrArabicNumber(m.groups[1]),
+           days >= 2 {
+            return days
+        }
+        return nil
     }
 
     /// 去除时间与重复词后的标题清洗

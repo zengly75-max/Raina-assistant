@@ -164,6 +164,11 @@ public final class ScheduleManager {
                 return false
             case .daily:
                 return true
+            case .everyNDays:
+                let interval = max(2, item.recurrenceIntervalDays ?? 2)
+                let startDay = calendar.startOfDay(for: item.startDate)
+                let diffDays = calendar.dateComponents([.day], from: startDay, to: dayStart).day ?? 0
+                return diffDays >= 0 && diffDays % interval == 0
             case .weekdays:
                 let wd = calendar.component(.weekday, from: dayStart)
                 return wd >= 2 && wd <= 6

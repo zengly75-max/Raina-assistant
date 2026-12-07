@@ -106,6 +106,19 @@ public enum VoiceCommandParser {
             return .viewSchedules(targetDay: parsed?.date)
         }
 
+        // 4.5 复杂条件周期语音：同时包含“工作日”和“周末”不同时间/时长分支
+        if text.contains("工作日") && text.contains("周末") {
+            let conditionalItems = parseConditionalWeekdayWeekendSchedule(
+                from: text,
+                referenceDate: referenceDate,
+                defaultDurationMinutes: defaultDurationMinutes,
+                calendar: calendar
+            )
+            if !conditionalItems.isEmpty {
+                return .createSchedules(conditionalItems)
+            }
+        }
+
         // 5. 长语音自动拆成多条日程（需求1）
         let schedules = splitAndParseSchedules(
             from: text,
@@ -179,6 +192,7 @@ public enum VoiceCommandParser {
             }
 
             let recurrence = ChineseTimeParser.parseRecurrenceRule(from: segment)
+            let intervalDays = ChineseTimeParser.parseEveryNDaysInterval(from: segment)
             let title = ChineseTimeParser.cleanScheduleTitle(from: segment, matchedTimeStrings: parsedTime.matchedSubstrings)
             let (kind, durationSecs) = inferKindAndDuration(from: segment, title: title, defaultMinutes: defaultDurationMinutes)
             let category = inferCategory(from: segment, title: title, kind: kind)
@@ -189,6 +203,7 @@ public enum VoiceCommandParser {
                 kind: kind,
                 category: category,
                 recurrence: recurrence,
+                recurrenceIntervalDays: intervalDays,
                 reminderModeOverride: category == .priority ? .alarmTimer : nil,
                 leadMinutesOverride: parsedTime.isRelativeCountdown ? 0 : nil
             )
@@ -196,6 +211,72 @@ public enum VoiceCommandParser {
         }
 
         return results
+    }
+
+    /// 解析“如果工作日 X 点做 A 分钟，如果是周末 Y 点做 B 分钟”条件分支复合周期计划
+    private static func parseConditionalWeekdayWeekendSchedule(
+        from text: String,
+        referenceDate: Date,
+        defaultDurationMinutes: Int,
+        calendar: Calendar
+    ) -> [ScheduleItem] {
+        guard let wdRange = text.range(of: "工作日"),
+              let weRange = text.range(of: "周末") else {
+            return []
+        }
+
+        let firstBranchStart = min(wdRange.lowerBound, weRange.lowerBound)
+        var commonPrefix = String(text[..<firstBranchStart])
+        for stop in ["如果", "当天", "是", "帮我", "设置", "安排", "计划", "每周", "每月", "周期", "，", ",", "；", ";", "：", ":"] {
+            commonPrefix = commonPrefix.replacingOccurrences(of: stop, with: "")
+        }
+        commonPrefix = commonPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let wdSegment: String
+        let weSegment: String
+        if wdRange.lowerBound < weRange.lowerBound {
+            wdSegment = String(text[wdRange.lowerBound..<weRange.lowerBound])
+            weSegment = String(text[weRange.lowerBound...])
+        } else {
+            weSegment = String(text[weRange.lowerBound..<wdRange.lowerBound])
+            wdSegment = String(text[wdRange.lowerBound...])
+        }
+
+        var items: [ScheduleItem] = []
+
+        if let wdParsed = ChineseTimeParser.parseDateTime(from: wdSegment, referenceDate: referenceDate, calendar: calendar) {
+            let baseTitle = commonPrefix.isEmpty ? ChineseTimeParser.cleanScheduleTitle(from: wdSegment, matchedTimeStrings: wdParsed.matchedSubstrings) : commonPrefix
+            let (kind, dur) = inferKindAndDuration(from: wdSegment, title: baseTitle, defaultMinutes: defaultDurationMinutes)
+            let cat = inferCategory(from: text, title: baseTitle, kind: kind)
+            items.append(ScheduleItem(
+                title: "\(baseTitle)（工作日）",
+                startDate: wdParsed.date,
+                endDate: wdParsed.date.addingTimeInterval(dur),
+                kind: kind,
+                category: cat,
+                recurrence: .weekdays,
+                reminderModeOverride: cat == .priority ? .alarmTimer : nil,
+                notes: "由复合周期语音自动拆分（工作日分支）"
+            ))
+        }
+
+        if let weParsed = ChineseTimeParser.parseDateTime(from: weSegment, referenceDate: referenceDate, calendar: calendar) {
+            let baseTitle = commonPrefix.isEmpty ? ChineseTimeParser.cleanScheduleTitle(from: weSegment, matchedTimeStrings: weParsed.matchedSubstrings) : commonPrefix
+            let (kind, dur) = inferKindAndDuration(from: weSegment, title: baseTitle, defaultMinutes: defaultDurationMinutes)
+            let cat = inferCategory(from: text, title: baseTitle, kind: kind)
+            items.append(ScheduleItem(
+                title: "\(baseTitle)（周末）",
+                startDate: weParsed.date,
+                endDate: weParsed.date.addingTimeInterval(dur),
+                kind: kind,
+                category: cat,
+                recurrence: .weekends,
+                reminderModeOverride: cat == .priority ? .alarmTimer : nil,
+                notes: "由复合周期语音自动拆分（周末分支）"
+            ))
+        }
+
+        return items
     }
 
     /// 智能识别瞬间提醒 vs 计时任务，并自动推断合理时长

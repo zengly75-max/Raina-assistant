@@ -434,7 +434,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         event.notes = item.notes
         event.alarms = [EKAlarm(relativeOffset: -TimeInterval(leadMinutes * 60))]
 
-        if let ekRecurrence = mapRecurrenceRule(item.recurrence) {
+        if let ekRecurrence = mapRecurrenceRule(item.recurrence, intervalDays: item.recurrenceIntervalDays) {
             event.recurrenceRules = [ekRecurrence]
         } else {
             event.recurrenceRules = nil
@@ -479,12 +479,14 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         }
     }
 
-    private func mapRecurrenceRule(_ rule: RecurrenceRule) -> EKRecurrenceRule? {
+    private func mapRecurrenceRule(_ rule: RecurrenceRule, intervalDays: Int? = nil) -> EKRecurrenceRule? {
         switch rule {
         case .none:
             return nil
         case .daily:
             return EKRecurrenceRule(recurrenceWith: .daily, interval: 1, end: nil)
+        case .everyNDays:
+            return EKRecurrenceRule(recurrenceWith: .daily, interval: max(2, intervalDays ?? 2), end: nil)
         case .weekdays:
             let days: [EKRecurrenceDayOfWeek] = [.init(.monday), .init(.tuesday), .init(.wednesday), .init(.thursday), .init(.friday)]
             return EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, daysOfTheWeek: days, daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil)

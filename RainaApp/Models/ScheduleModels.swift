@@ -56,6 +56,7 @@ public enum SoundOption: String, Codable, CaseIterable, Identifiable, Sendable {
 public enum RecurrenceRule: String, Codable, CaseIterable, Identifiable, Sendable {
     case none = "none"
     case daily = "daily"
+    case everyNDays = "every_n_days"
     case weekdays = "weekdays"
     case weekends = "weekends"
     case weekly = "weekly"
@@ -67,6 +68,7 @@ public enum RecurrenceRule: String, Codable, CaseIterable, Identifiable, Sendabl
         switch self {
         case .none: return "不重复"
         case .daily: return "每天"
+        case .everyNDays: return "每隔几天"
         case .weekdays: return "每个工作日"
         case .weekends: return "每个周末"
         case .weekly: return "每周"
@@ -129,6 +131,8 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
     public var kind: ScheduleKind
     public var category: ScheduleCategory
     public var recurrence: RecurrenceRule
+    /// 当 recurrence == .everyNDays 时使用（例如 2 表示每 2 天，3 表示每 3 天）
+    public var recurrenceIntervalDays: Int?
     public var notes: String
     public var isCompleted: Bool
 
@@ -158,6 +162,7 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         kind: ScheduleKind = .timedTask,
         category: ScheduleCategory? = nil,
         recurrence: RecurrenceRule = .none,
+        recurrenceIntervalDays: Int? = nil,
         notes: String = "",
         isCompleted: Bool = false,
         actualStartTime: Date? = nil,
@@ -177,6 +182,7 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         self.kind = kind
         self.category = category ?? (kind == .instant ? .instant : .life)
         self.recurrence = recurrence
+        self.recurrenceIntervalDays = recurrenceIntervalDays
         self.notes = notes
         self.isCompleted = isCompleted
         self.actualStartTime = actualStartTime
@@ -202,7 +208,7 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, startDate, endDate, kind, category, recurrence, notes, isCompleted
+        case id, title, startDate, endDate, kind, category, recurrence, recurrenceIntervalDays, notes, isCompleted
         case actualStartTime, actualEndTime
         case reminderModeOverride, leadMinutesOverride, soundOverride
         case appleCalendarEventId, allowOverlapConfirmed, createdAt, updatedAt
@@ -218,6 +224,7 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         kind = decodedKind
         category = try c.decodeIfPresent(ScheduleCategory.self, forKey: .category) ?? (decodedKind == .instant ? .instant : .life)
         recurrence = try c.decodeIfPresent(RecurrenceRule.self, forKey: .recurrence) ?? .none
+        recurrenceIntervalDays = try c.decodeIfPresent(Int.self, forKey: .recurrenceIntervalDays)
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         isCompleted = try c.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
         actualStartTime = try c.decodeIfPresent(Date.self, forKey: .actualStartTime)
