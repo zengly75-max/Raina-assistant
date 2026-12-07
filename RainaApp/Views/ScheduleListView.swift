@@ -8,15 +8,21 @@ struct ScheduleListView: View {
     @State private var showAddSheet = false
     @State private var editingItem: ScheduleItem?
 
-    private var next3Days: [(label: String, date: Date)] {
+    private struct DayGroup: Identifiable {
+        var id: Date { date }
+        let label: String
+        let date: Date
+    }
+
+    private var next3Days: [DayGroup] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today
         let dayAfter = cal.date(byAdding: .day, value: 2, to: today) ?? today
         return [
-            ("今天 · \(shortDate(today))", today),
-            ("明天 · \(shortDate(tomorrow))", tomorrow),
-            ("后天 · \(shortDate(dayAfter))", dayAfter)
+            DayGroup(label: "今天 · \(shortDate(today))", date: today),
+            DayGroup(label: "明天 · \(shortDate(tomorrow))", date: tomorrow),
+            DayGroup(label: "后天 · \(shortDate(dayAfter))", date: dayAfter)
         ]
     }
 
@@ -39,7 +45,7 @@ struct ScheduleListView: View {
 
                 if viewMode == 0 {
                     List {
-                        ForEach(next3Days, id: \.date) { dayGroup in
+                        ForEach(next3Days) { dayGroup in
                             let dayItems = coordinator.scheduleManager.schedules(on: dayGroup.date)
                             Section(dayGroup.label) {
                                 if dayItems.isEmpty {
