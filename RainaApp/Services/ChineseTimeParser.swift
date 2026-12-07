@@ -34,16 +34,76 @@ public enum ChineseTimeParser {
         var targetDay = inheritedDay ?? calendar.startOfDay(for: referenceDate)
         var hasExplicitDay = false
 
-        // 1. 解析相对日期
-        let dayKeywords: [(pattern: String, offsetDays: Int)] = [
-            ("大后天", 3), ("后天", 2), ("明天", 1), ("明日", 1), ("今天", 0), ("今日", 0), ("今晚", 0)
-        ]
-        for item in dayKeywords {
-            if text.contains(item.pattern) {
-                targetDay = calendar.date(byAdding: .day, value: item.offsetDays, to: calendar.startOfDay(for: referenceDate)) ?? targetDay
+        // 1a. 解析具体年月日 / 月日：如“2027年1月5日”、“明年1月5号”、“12月31号”、“十二月三十一日”、“12/31”
+        if let mdMatch = firstMatch(pattern: "(?:(明年|后年|\\d{4}年)\\s*)?([0-9一二三四五六七八九十]{1,2})\\s*[月/\\-]\\s*([0-9一二三四五六七八九十]{1,3})\\s*(?:日|号)?", in: text),
+           let month = parseChineseOrArabicNumber(mdMatch.groups[2]),
+           let day = parseChineseOrArabicNumber(mdMatch.groups[3]),
+           (1...12).contains(month), (1...31).contains(day) {
+            let yearPrefix = mdMatch.groups[1]
+            let todayStart = calendar.startOfDay(for: referenceDate)
+            var year = calendar.component(.year, from: referenceDate)
+            if yearPrefix == "明年" {
+                year += 1
+            } else if yearPrefix == "后年" {
+                year += 2
+            } else if yearPrefix.hasSuffix("年"), let explicitYear = Int(yearPrefix.dropLast()) {
+                year = explicitYear
+            }
+            var comps = DateComponents()
+            comps.year = year
+            comps.month = month
+            comps.day = day
+            if var candidate = calendar.date(from: comps) {
+                // 未明确指定年份且今年该日期已过时，自动顺延到明年
+                if yearPrefix.isEmpty && candidate < todayStart {
+                    comps.year = year + 1
+                    candidate = calendar.date(from: comps) ?? candidate
+                }
+                targetDay = calendar.startOfDay(for: candidate)
                 hasExplicitDay = true
-                matched.append(item.pattern)
-                break
+                matched.append(mdMatch.full)
+            }
+        }
+
+        // 1b. 解析“下个月15号 / 本月20日 / 每月5号 / 31号”
+        if !hasExplicitDay,
+           let dayOnlyMatch = firstMatch(pattern: "(下个月|下月|这个月|本月|每月|每个月)?\\s*([0-9一二三四五六七八九十]{1,3})\\s*(?:日|号)", in: text),
+           let day = parseChineseOrArabicNumber(dayOnlyMatch.groups[2]),
+           (1...31).contains(day) {
+            let monthPrefix = dayOnlyMatch.groups[1]
+            let todayStart = calendar.startOfDay(for: referenceDate)
+            var baseMonthDate = todayStart
+            if monthPrefix == "下个月" || monthPrefix == "下月" {
+                baseMonthDate = calendar.date(byAdding: .month, value: 1, to: todayStart) ?? todayStart
+            }
+            var comps = calendar.dateComponents([.year, .month], from: baseMonthDate)
+            comps.day = day
+            if var candidate = calendar.date(from: comps) {
+                if (monthPrefix.isEmpty || monthPrefix == "每月" || monthPrefix == "每个月") && candidate < todayStart {
+                    if let nextMonth = calendar.date(byAdding: .month, value: 1, to: baseMonthDate) {
+                        var nextComps = calendar.dateComponents([.year, .month], from: nextMonth)
+                        nextComps.day = day
+                        candidate = calendar.date(from: nextComps) ?? candidate
+                    }
+                }
+                targetDay = calendar.startOfDay(for: candidate)
+                hasExplicitDay = true
+                matched.append(dayOnlyMatch.full)
+            }
+        }
+
+        // 1c. 解析相对日期
+        if !hasExplicitDay {
+            let dayKeywords: [(pattern: String, offsetDays: Int)] = [
+                ("大后天", 3), ("后天", 2), ("明天", 1), ("明日", 1), ("今天", 0), ("今日", 0), ("今晚", 0)
+            ]
+            for item in dayKeywords {
+                if text.contains(item.pattern) {
+                    targetDay = calendar.date(byAdding: .day, value: item.offsetDays, to: calendar.startOfDay(for: referenceDate)) ?? targetDay
+                    hasExplicitDay = true
+                    matched.append(item.pattern)
+                    break
+                }
             }
         }
 
