@@ -8,16 +8,10 @@ public final class SoundAndHapticManager {
     public static let shared = SoundAndHapticManager()
     private init() {}
 
-    /// 判断当前是否应走静音震动策略
+    /// 判断用户是否在应用设置中关闭了音效或选了静音（系统硬件静音键由 iOS 自动转为震动）
     public func isDeviceOutputMutedOrSilent(settings: AppSettings, overrideSound: SoundOption? = nil) -> Bool {
         let effectiveSound = overrideSound ?? settings.selectedSound
-        if !settings.soundEnabled || effectiveSound == .muted {
-            return true
-        }
-        // 在 iOS 上，当系统侧边静音开关打开且 AVAudioSession 为 ambient 时，系统声音会自动静音；
-        // 同时检查当前输出音量是否为 0
-        let outputVolume = AVAudioSession.sharedInstance().outputVolume
-        return outputVolume <= 0.01
+        return !settings.soundEnabled || effectiveSound == .muted
     }
 
     /// 播放提醒（自动适配静音震动）

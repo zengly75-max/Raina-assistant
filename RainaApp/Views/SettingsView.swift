@@ -10,6 +10,13 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("提醒方式与音效（支持语音修改）") {
+                    Button("🔔 5 秒后测试响铃弹窗（点完可锁屏测试）") {
+                        Task {
+                            await coordinator.reminderOrchestrator.sendTestNotificationIn5Seconds(settings: store.settings)
+                        }
+                    }
+                    .foregroundStyle(.indigo)
+
                     Picker("默认提醒方式", selection: $store.settings.defaultReminderMode) {
                         ForEach(ReminderMode.allCases) { mode in
                             Text(mode.displayName).tag(mode)

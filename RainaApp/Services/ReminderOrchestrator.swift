@@ -4,11 +4,57 @@ import UserNotifications
 import UIKit
 
 /// 统一提醒调度器（需求2、3、5、6：App弹窗通知 / 苹果日历 / 闹钟计时器 + 主动消息）
-public final class ReminderOrchestrator {
+public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDelegate {
     private let eventStore = EKEventStore()
     private let notificationCenter = UNUserNotificationCenter.current()
 
-    public init() {}
+    public override init() {
+        super.init()
+        notificationCenter.delegate = self
+    }
+
+    // 前台时也强制弹出通知横幅与声音，不被系统吞掉
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound, .list, .badge])
+    }
+
+    // 处理通知上的「推迟 15 分钟」快捷按钮
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if response.actionIdentifier == "ACTION_SNOOZE" {
+            let old = response.notification.request.content
+            let content = UNMutableNotificationContent()
+            content.title = old.title
+            content.body = "（已推迟 15 分钟）\(old.body)"
+            content.sound = .default
+            content.categoryIdentifier = "RAINA_REMINDER"
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 15 * 60, repeats: false)
+            let req = UNNotificationRequest(identifier: "snooze-\(UUID().uuidString)", content: content, trigger: trigger)
+            center.add(req)
+        }
+        completionHandler()
+    }
+
+    /// 5 秒后发送测试通知，用于立即验证手机提醒是否正常响铃弹窗
+    public func sendTestNotificationIn5Seconds(settings: AppSettings) async {
+        _ = await requestNotificationPermission()
+        let content = UNMutableNotificationContent()
+        content.title = "🔔 Raina 提醒测试成功！"
+        content.body = "太好了，你的 iPhone 本地弹窗和声音提醒已经 100% 正常工作啦~"
+        content.categoryIdentifier = "RAINA_REMINDER"
+        content.interruptionLevel = .timeSensitive
+        content.sound = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings) ? nil : .default
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
+        let req = UNNotificationRequest(identifier: "raina-test-5s", content: content, trigger: trigger)
+        try? await notificationCenter.add(req)
+    }
 
     // MARK: - 权限请求
 
@@ -65,7 +111,18 @@ public final class ReminderOrchestrator {
             return item.appleCalendarEventId
 
         case .appleCalendar:
-            return await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
+            // 双保险：同时写入苹果日历 + 发送 Raina 本地高优通知，确保 100% 准时响铃弹窗
+            let savedEventId = await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
+            await scheduleLocalNotification(
+                identifier: "schedule-\(item.id.uuidString)",
+                title: "⏰ 日程提醒：\(item.title)",
+                body: leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，请提前准备。" : "现在开始！",
+                triggerDate: max(Date().addingTimeInterval(3), triggerDate),
+                settings: settings,
+                soundOverride: sound,
+                timeSensitive: true
+            )
+            return savedEventId
 
         case .alarmTimer:
             // 闹钟/计时器模式：使用 TimeSensitive 高优通知 + 若处于近期则提示快捷指令联动系统闹钟
@@ -220,7 +277,9 @@ public final class ReminderOrchestrator {
         } else {
             event = EKEvent(eventStore: eventStore)
             event.calendar = eventStore.defaultCalendarForNewEvents
+                ?? eventStore.calendars(for: .event).first(where: { $0.allowsContentModifications })
         }
+        guard event.calendar != nil else { return item.appleCalendarEventId }
 
         event.title = item.title
         event.startDate = item.startDate
