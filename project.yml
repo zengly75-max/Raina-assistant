@@ -54,6 +54,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.raina.assistant.ios
         INFOPLIST_FILE: RainaApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: RainaApp/Raina.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
   RainaTests:
     type: bundle.unit-test
