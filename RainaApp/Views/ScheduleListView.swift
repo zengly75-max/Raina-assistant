@@ -3,16 +3,9 @@ import UIKit
 
 struct ScheduleListView: View {
     @Environment(RainaAssistantCoordinator.self) private var coordinator
-    @State private var viewMode: Int = 0 // 0 = 近3天总览, 1 = 横向滑动按日查看
-    @State private var selectedDate = Date()
+    @State private var selectedDayForDetail: Date?
     @State private var showAddSheet = false
     @State private var editingItem: ScheduleItem?
-
-    private struct DayGroup: Identifiable {
-        var id: Date { date }
-        let label: String
-        let date: Date
-    }
 
     private var timetableDays: [Date] {
         let cal = Calendar.current
@@ -20,87 +13,25 @@ struct ScheduleListView: View {
         return (-1..<7).compactMap { cal.date(byAdding: .day, value: $0, to: today) }
     }
 
-    private var scrollableDays: [Date] {
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        return (-2..<7).compactMap { cal.date(byAdding: .day, value: $0, to: today) }
-    }
-
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                Picker("视图模式", selection: $viewMode) {
-                    Text("📅 课程表总览").tag(0)
-                    Text("📋 按日列表").tag(1)
+            TimetableGridView(
+                days: timetableDays,
+                schedulesProvider: { day in
+                    coordinator.scheduleManager.schedules(on: day)
+                },
+                onSelectDay: { day in
+                    selectedDayForDetail = day
+                },
+                onSelectItem: { item in
+                    editingItem = item
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-
-                if viewMode == 0 {
-                    TimetableGridView(
-                        days: timetableDays,
-                        schedulesProvider: { day in
-                            coordinator.scheduleManager.schedules(on: day)
-                        },
-                        onSelectDay: { day in
-                            selectedDate = day
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                viewMode = 1
-                            }
-                        },
-                        onSelectItem: { item in
-                            editingItem = item
-                        }
-                    )
-                } else {
-                    // 横向滑动日期胶囊条（含历史前天/昨天 + 未来6天）+ 日期选择器
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(scrollableDays, id: \.self) { day in
-                                let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
-                                let isToday = Calendar.current.isDateInToday(day)
-                                Button {
-                                    selectedDate = day
-                                } label: {
-                                    VStack(spacing: 3) {
-                                        Text(isToday ? "今天" : weekdayShort(day))
-                                            .font(.caption2)
-                                        Text("\(Calendar.current.component(.day, from: day))")
-                                            .font(.headline)
-                                    }
-                                    .frame(width: 48, height: 54)
-                                    .foregroundStyle(isSelected ? .white : .primary)
-                                    .background(isSelected ? RainaTheme.primary : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-                                }
-                            }
-                            DatePicker("", selection: $selectedDate, displayedComponents: .date)
-                                .labelsHidden()
-                        }
-                        .padding(.horizontal)
-                        .padding(.bottom, 8)
-                    }
-
-                    let items = coordinator.scheduleManager.schedules(on: selectedDate)
-                    if items.isEmpty {
-                        ContentUnavailableView(
-                            "当天暂无日程",
-                            systemImage: "calendar.badge.plus",
-                            description: Text("点右上角 + 或按住底部语音条说出日程。")
-                        )
-                    } else {
-                        List {
-                            ForEach(items) { item in
-                                scheduleListRow(item)
-                            }
-                        }
-                        .listStyle(.insetGrouped)
-                        .contentMargins(.bottom, 84)
-                    }
-                }
-            }
-            .navigationTitle("日程")
+            )
+            .navigationTitle("日程课程表")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $selectedDayForDetail) { day in
+                DailyScheduleDetailView(initialDate: day)
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -111,7 +42,7 @@ struct ScheduleListView: View {
                 }
             }
             .sheet(isPresented: $showAddSheet) {
-                ScheduleEditorSheet(initialItem: ScheduleItem(title: "", startDate: selectedDate)) { newItem in
+                ScheduleEditorSheet(initialItem: ScheduleItem(title: "", startDate: Date())) { newItem in
                     Task {
                         await coordinator.processNewSchedules([newItem])
                     }
@@ -126,51 +57,125 @@ struct ScheduleListView: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func scheduleListRow(_ item: ScheduleItem) -> some View {
-        ScheduleRowView(item: item)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                editingItem = item
-            }
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                    coordinator.reminderOrchestrator.cancelScheduleReminder(for: item)
-                    coordinator.scheduleManager.deleteSchedule(id: item.id)
-                } label: {
-                    Label("删除", systemImage: "trash")
-                }
+/// 点击课程表顶部日期进入的「每日日程列表」详情页（支持查看、修改、左滑提前/推迟/删除及切换任意历史日期）
+private struct DailyScheduleDetailView: View {
+    @Environment(RainaAssistantCoordinator.self) private var coordinator
+    @State private var selectedDate: Date
+    @State private var showAddSheet = false
+    @State private var editingItem: ScheduleItem?
 
-                Button {
-                    Task {
-                        if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: -1800, newStartDate: nil) {
-                            await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
-                            coordinator.showToast("⏪ 已将「\(updated.title)」提前 30 分钟，并同步日历", durationSeconds: 5.0)
+    init(initialDate: Date) {
+        _selectedDate = State(initialValue: initialDate)
+    }
+
+    private var scrollableDays: [Date] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        return (-2..<7).compactMap { cal.date(byAdding: .day, value: $0, to: today) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // 横向日期快捷切换 + 任意历史日期选择器
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(scrollableDays, id: \.self) { day in
+                        let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
+                        let isToday = Calendar.current.isDateInToday(day)
+                        Button {
+                            selectedDate = day
+                        } label: {
+                            VStack(spacing: 3) {
+                                Text(isToday ? "今天" : weekdayShort(day))
+                                    .font(.caption2)
+                                Text("\(Calendar.current.component(.day, from: day))")
+                                    .font(.headline)
+                            }
+                            .frame(width: 48, height: 52)
+                            .foregroundStyle(isSelected ? .white : .primary)
+                            .background(isSelected ? RainaTheme.primary : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                         }
                     }
-                } label: {
-                    Label("提前30分", systemImage: "backward.fill")
+                    DatePicker("", selection: $selectedDate, displayedComponents: .date)
+                        .labelsHidden()
                 }
-                .tint(RainaTheme.primary)
-
-                Button {
-                    Task {
-                        if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: 1800, newStartDate: nil) {
-                            await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
-                            coordinator.showToast("⏰ 已将「\(updated.title)」推迟 30 分钟，并同步日历", durationSeconds: 5.0)
-                        }
-                    }
-                } label: {
-                    Label("推迟30分", systemImage: "clock.arrow.circlepath")
-                }
-                .tint(RainaTheme.warmAccent)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
             }
+
+            let items = coordinator.scheduleManager.schedules(on: selectedDate)
+            if items.isEmpty {
+                ContentUnavailableView(
+                    "当天暂无日程",
+                    systemImage: "calendar.badge.plus",
+                    description: Text("点右上角 + 或按住底部语音条说出日程。")
+                )
+            } else {
+                List {
+                    ForEach(items) { item in
+                        ScheduleRowView(item: item)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                editingItem = item
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    coordinator.reminderOrchestrator.cancelScheduleReminder(for: item)
+                                    coordinator.scheduleManager.deleteSchedule(id: item.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+
+                                Button {
+                                    Task {
+                                        if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: 1800, newStartDate: nil) {
+                                            await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
+                                            coordinator.showToast("⏰ 已将「\(updated.title)」推迟 30 分钟，并同步日历", durationSeconds: 5.0)
+                                        }
+                                    }
+                                } label: {
+                                    Label("延后30分", systemImage: "clock.arrow.circlepath")
+                                }
+                                .tint(RainaTheme.warmAccent)
+                            }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .contentMargins(.bottom, 84)
+            }
+        }
+        .navigationTitle("\(shortDate(selectedDate)) 每日日程")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    showAddSheet = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+            }
+        }
+        .sheet(isPresented: $showAddSheet) {
+            ScheduleEditorSheet(initialItem: ScheduleItem(title: "", startDate: selectedDate)) { newItem in
+                Task {
+                    await coordinator.processNewSchedules([newItem])
+                }
+            }
+        }
+        .sheet(item: $editingItem) { item in
+            ScheduleEditorSheet(initialItem: item) { updated in
+                Task {
+                    await coordinator.updateScheduleAndSync(updated)
+                }
+            }
+        }
     }
 
     private func shortDate(_ date: Date) -> String {
         let fmt = DateFormatter()
-        fmt.dateFormat = "MM/dd"
+        fmt.dateFormat = "MM月dd日"
         return fmt.string(from: date)
     }
 
