@@ -263,7 +263,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v4.6 · 6色分类高区分版")
+                        Text("v4.7 · 极窄课程表与左滑删除版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {

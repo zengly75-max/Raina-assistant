@@ -99,7 +99,8 @@ struct ScheduleListView: View {
                     }
                 }
             }
-            .navigationTitle("日程管理")
+            .navigationTitle("日程")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -745,8 +746,8 @@ private struct TimetableGridView: View {
     private let startHour = 6
     private let endHour = 24
     private let hourHeight: CGFloat = 56
-    private let dayColumnWidth: CGFloat = 118
-    private let timeAxisWidth: CGFloat = 24
+    private let dayColumnWidth: CGFloat = 120
+    private let timeAxisWidth: CGFloat = 26
 
     private var totalGridHeight: CGFloat {
         CGFloat(endHour - startHour) * hourHeight
@@ -755,22 +756,24 @@ private struct TimetableGridView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
             HStack(alignment: .top, spacing: 0) {
-                // 左侧超窄固定小时刻度轴（仅 24pt 宽，把最大视野留给右侧课程表）
+                // 左侧超窄时间轴（<= 0.5cm，仅标注 8点/9点...）
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: 50)
+                    Color.clear.frame(height: 46)
                     ForEach(startHour..<endHour, id: \.self) { hour in
-                        Text("\(hour)")
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                        Text("\(hour)点")
+                            .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                             .foregroundStyle(.secondary)
                             .frame(width: timeAxisWidth, height: hourHeight, alignment: .topTrailing)
-                            .padding(.trailing, 3)
+                            .padding(.trailing, 2)
                     }
                 }
 
                 // 右侧横向可滑动课程表列
                 ScrollView(.horizontal, showsIndicators: true) {
                     VStack(spacing: 0) {
-                        // 星期日期表头（点击直接进入当天每日列表）
+                        // 顶部日期抬头（点击任意日期直接进入当天列表修改每天日程）
                         HStack(spacing: 0) {
                             ForEach(days, id: \.self) { day in
                                 let isToday = Calendar.current.isDateInToday(day)
@@ -793,7 +796,7 @@ private struct TimetableGridView: View {
                                             .padding(.vertical, 2)
                                             .background(isToday ? RainaTheme.primary : Color.clear, in: Capsule())
                                     }
-                                    .frame(width: dayColumnWidth, height: 50)
+                                    .frame(width: dayColumnWidth, height: 46)
                                     .background(Color(.secondarySystemBackground).opacity(0.6))
                                     .overlay(
                                         Rectangle()

@@ -359,7 +359,7 @@ struct TodayDashboardView: View {
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(.red)
                                 } else if let overStart = overdueMins, isOverdueNotStarted {
-                                    Text("⏰ 已逾期 \(overStart) 分钟未开始（原定 \(formatTime(item.startDate))）· 右划可延后/取消")
+                                    Text("⏰ 已逾期 \(overStart) 分钟未开始（原定 \(formatTime(item.startDate))）· 左滑可删除")
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(.red)
                                 } else if let startedAt = item.actualStartTime {
@@ -395,18 +395,6 @@ struct TodayDashboardView: View {
                                 .font(.caption2.bold())
                                 .buttonStyle(.bordered)
                                 .tint(RainaTheme.sageGreen)
-                            }
-
-                            if swipedOverdueItemId == item.id {
-                                Button(role: .destructive) {
-                                    swipedOverdueItemId = nil
-                                    coordinator.cancelSchedulePlan(id: item.id)
-                                } label: {
-                                    Label("删除", systemImage: "trash.fill")
-                                        .font(.caption2.bold())
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.red)
                             }
 
                             if !item.isCompleted && !coordinator.scheduleManager.detectConflicts(for: item, excludingId: item.id).isEmpty {
@@ -535,23 +523,42 @@ struct TodayDashboardView: View {
                         }
                     }
                     .padding(.vertical, 5)
-                    .padding(.horizontal, swipedOverdueItemId == item.id ? 6 : 0)
-                    .background(
-                        swipedOverdueItemId == item.id
-                            ? Color.red.opacity(0.07)
-                            : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 10)
-                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemBackground))
+                    .offset(x: swipedOverdueItemId == item.id ? -74 : 0)
+                    .overlay(alignment: .trailing) {
+                        if swipedOverdueItemId == item.id {
+                            Button(role: .destructive) {
+                                withAnimation(.spring(response: 0.25)) {
+                                    swipedOverdueItemId = nil
+                                }
+                                coordinator.cancelSchedulePlan(id: item.id)
+                            } label: {
+                                VStack(spacing: 3) {
+                                    Image(systemName: "trash.fill")
+                                        .font(.subheadline)
+                                    Text("删除")
+                                        .font(.caption2.bold())
+                                }
+                                .foregroundStyle(.white)
+                                .frame(width: 68)
+                                .frame(maxHeight: .infinity)
+                                .background(Color.red, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
+                    .clipped()
                     .gesture(
-                        DragGesture(minimumDistance: 24)
+                        DragGesture(minimumDistance: 20)
                             .onEnded { val in
-                                if val.translation.width > 40 {
-                                    withAnimation(.spring(response: 0.25)) {
+                                if val.translation.width < -35 {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                                         swipedOverdueItemId = item.id
                                     }
                                     SoundAndHapticManager.shared.triggerLightHaptic()
-                                } else if val.translation.width < -30 && swipedOverdueItemId == item.id {
-                                    withAnimation(.spring(response: 0.25)) {
+                                } else if val.translation.width > 25 && swipedOverdueItemId == item.id {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                                         swipedOverdueItemId = nil
                                     }
                                 }
