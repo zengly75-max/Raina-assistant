@@ -255,8 +255,8 @@ public enum VoiceCommandParser {
                 kind: kind,
                 category: cat,
                 recurrence: .weekdays,
-                reminderModeOverride: cat == .priority ? .alarmTimer : nil,
-                notes: "由复合周期语音自动拆分（工作日分支）"
+                notes: "由复合周期语音自动拆分（工作日分支）",
+                reminderModeOverride: cat == .priority ? .alarmTimer : nil
             ))
         }
 
@@ -271,8 +271,8 @@ public enum VoiceCommandParser {
                 kind: kind,
                 category: cat,
                 recurrence: .weekends,
-                reminderModeOverride: cat == .priority ? .alarmTimer : nil,
-                notes: "由复合周期语音自动拆分（周末分支）"
+                notes: "由复合周期语音自动拆分（周末分支）",
+                reminderModeOverride: cat == .priority ? .alarmTimer : nil
             ))
         }
 
