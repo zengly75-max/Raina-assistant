@@ -35,7 +35,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     ) {
         let id = response.notification.request.identifier
         let actionId = response.actionIdentifier
-        let inputText = (response as? UNTextInputNotificationResponse)?.userText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let inputText = (response as? UNTextInputNotificationResponse)?.userText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if actionId == "ACTION_SNOOZE_CUSTOM" && !id.hasPrefix("schedule-") && !id.hasPrefix("alarm-") {
             let mins = max(1, Int(inputText ?? "") ?? 15)
