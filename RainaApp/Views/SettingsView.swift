@@ -263,7 +263,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v4.3 · 老黄历与图标修复版")
+                        Text("v4.4 · 系统闹钟自动返回版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {

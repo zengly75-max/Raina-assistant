@@ -192,6 +192,12 @@ public final class RainaAssistantCoordinator {
         let query = Dictionary(uniqueKeysWithValues: (comps?.queryItems ?? []).compactMap { item in
             item.value.map { (item.name, $0) }
         })
+        if url.host == "alarm-done" {
+            let title = query["title"] ?? "日程"
+            let time = query["time"] ?? ""
+            showToast("⏰ 已成功写入 iPhone 原生系统闹钟：\(title)（\(time)）", durationSeconds: 6.0)
+            return
+        }
         if url.host == "sleep" || query["wake"] != nil || query["deep"] != nil {
             let cal = Calendar.current
             let today = cal.startOfDay(for: Date())

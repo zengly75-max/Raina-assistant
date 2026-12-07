@@ -384,6 +384,7 @@ struct ScheduleEditorSheet: View {
                     }
 
                     Button {
+                        item.reminderModeOverride = .alarmTimer
                         coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(title: item.title.isEmpty ? "Raina提醒" : item.title, date: item.startDate)
                     } label: {
                         Label("⏰ 同步写入 iPhone 原生系统闹钟", systemImage: "alarm.fill")

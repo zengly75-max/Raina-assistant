@@ -377,27 +377,25 @@ struct TodayDashboardView: View {
                             }
                             Spacer()
 
-                            if isNotStartedOnTime && item.kind == .timedTask {
-                                Button("▶️ 开始") {
-                                    coordinator.startTimedTask(id: item.id)
-                                }
-                                .font(.caption2.bold())
-                                .buttonStyle(.bordered)
-                                .tint(RainaTheme.primary)
-                            } else if isNotStartedOnTime && item.kind == .instant {
-                                Button("即刻完成") {
-                                    Task { await coordinator.toggleScheduleComplete(id: item.id) }
-                                }
-                                .font(.caption2.bold())
-                                .buttonStyle(.bordered)
-                                .tint(RainaTheme.sageGreen)
-                            } else if isInProgress {
+                            if isInProgress {
                                 Button("完成") {
                                     editingScheduleItem = item
                                 }
                                 .font(.caption2.bold())
                                 .buttonStyle(.bordered)
                                 .tint(RainaTheme.sageGreen)
+                            }
+
+                            if swipedOverdueItemId == item.id {
+                                Button(role: .destructive) {
+                                    swipedOverdueItemId = nil
+                                    coordinator.cancelSchedulePlan(id: item.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash.fill")
+                                        .font(.caption2.bold())
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.red)
                             }
 
                             if !item.isCompleted && !coordinator.scheduleManager.detectConflicts(for: item, excludingId: item.id).isEmpty {
@@ -410,20 +408,34 @@ struct TodayDashboardView: View {
                             }
                         }
 
-                        // 状态 1：未开始（未逾期）→ 仅未开始日程允许提前 / 延后 / 取消
+                        // 状态 1：未开始（未逾期）→ 即刻开始 / 延后 / 取消（右划可快捷删除）
                         if isNotStartedOnTime {
+                            let hasAlarm = item.reminderModeOverride == .alarmTimer
+                                || item.category == .priority
+                                || (item.reminderModeOverride == nil && coordinator.store.settings.defaultReminderMode == .alarmTimer)
                             HStack(spacing: 8) {
-                                Menu {
-                                    Button("提前 15 分钟") { shiftTodaySchedule(item, seconds: -900, label: "提前 15 分钟") }
-                                    Button("提前 30 分钟") { shiftTodaySchedule(item, seconds: -1800, label: "提前 30 分钟") }
-                                    Button("提前 1 小时") { shiftTodaySchedule(item, seconds: -3600, label: "提前 1 小时") }
-                                } label: {
-                                    Label("提前", systemImage: "backward.fill")
-                                        .font(.caption2.weight(.medium))
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4)
-                                        .background(RainaTheme.primary.opacity(0.12), in: Capsule())
-                                        .foregroundStyle(RainaTheme.primary)
+                                if item.kind == .instant {
+                                    Button {
+                                        Task { await coordinator.toggleScheduleComplete(id: item.id) }
+                                    } label: {
+                                        Label("即刻完成", systemImage: "checkmark.circle.fill")
+                                            .font(.caption2.weight(.medium))
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 4)
+                                            .background(RainaTheme.sageGreen.opacity(0.14), in: Capsule())
+                                            .foregroundStyle(RainaTheme.sageGreen)
+                                    }
+                                } else {
+                                    Button {
+                                        coordinator.startTimedTask(id: item.id)
+                                    } label: {
+                                        Label("即刻开始", systemImage: "play.fill")
+                                            .font(.caption2.weight(.medium))
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 4)
+                                            .background(RainaTheme.primary.opacity(0.14), in: Capsule())
+                                            .foregroundStyle(RainaTheme.primary)
+                                    }
                                 }
 
                                 Menu {
@@ -451,7 +463,7 @@ struct TodayDashboardView: View {
                                         .foregroundStyle(.red)
                                 }
 
-                                if item.reminderModeOverride == .alarmTimer || item.category == .priority {
+                                if hasAlarm {
                                     Button {
                                         coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(title: item.title, date: item.startDate)
                                     } label: {
@@ -536,15 +548,15 @@ struct TodayDashboardView: View {
                     .padding(.vertical, 5)
                     .padding(.horizontal, swipedOverdueItemId == item.id ? 6 : 0)
                     .background(
-                        (isPendingRollover || isOverdueNotStarted) && swipedOverdueItemId == item.id
-                            ? Color.red.opacity(0.06)
+                        swipedOverdueItemId == item.id
+                            ? Color.red.opacity(0.07)
                             : Color.clear,
                         in: RoundedRectangle(cornerRadius: 10)
                     )
                     .gesture(
                         DragGesture(minimumDistance: 24)
                             .onEnded { val in
-                                if (isPendingRollover || isOverdueNotStarted) && val.translation.width > 40 {
+                                if val.translation.width > 40 {
                                     withAnimation(.spring(response: 0.25)) {
                                         swipedOverdueItemId = item.id
                                     }

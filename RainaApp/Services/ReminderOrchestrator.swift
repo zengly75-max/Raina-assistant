@@ -301,14 +301,18 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         }
     }
 
-    /// 通过 Apple Shortcuts 快捷指令联动系统原生闹钟（可选辅助）
+    /// 通过 Apple Shortcuts x-callback-url 联动系统原生闹钟，建好后自动返回 Raina 并提示成功
     @MainActor
     public func triggerSystemAlarmShortcut(title: String, date: Date) {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
         let timeStr = formatter.string(from: date)
         let payload = "\(timeStr)|\(title)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        if let url = URL(string: "shortcuts://run-shortcut?name=RainaSetAlarm&input=text&text=\(payload)") {
+        let encodedTitle = title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let callbackURL = "raina://alarm-done?title=\(encodedTitle)&time=\(timeStr)"
+        let encodedCallback = callbackURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let urlStr = "shortcuts://x-callback-url/run-shortcut?name=RainaSetAlarm&input=text&text=\(payload)&x-success=\(encodedCallback)&x-cancel=\(encodedCallback)"
+        if let url = URL(string: urlStr) {
             UIApplication.shared.open(url)
         }
     }
