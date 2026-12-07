@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var selectedTab = 0
     @State private var showVoiceSheet = false
     @State private var isHoldingToSpeak = false
+    @State private var pulsePhase = false
     @State private var editableVoiceDraft = ""
     @State private var showEditableConfirmBar = false
 
@@ -39,34 +40,85 @@ struct ContentView: View {
             }
             .tint(RainaTheme.primary)
 
+            // 微信风格全屏柔和沉浸式发光暗幕 + 呼吸声波动画（按住说话时浮现，松手丝滑收起）
+            if isHoldingToSpeak {
+                ZStack {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+
+                    VStack(spacing: 24) {
+                        Spacer()
+
+                        // 实时离线转写大气泡
+                        VStack(spacing: 10) {
+                            Text("正在离线聆听")
+                                .font(.caption.bold())
+                                .foregroundStyle(RainaTheme.warmAccent)
+                            Text(coordinator.speechRecognizer.transcript.isEmpty ? "请直接开口说话…" : coordinator.speechRecognizer.transcript)
+                                .font(.title3.weight(.medium))
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.primary)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .padding(20)
+                        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 24))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 24)
+                                .stroke(RainaTheme.warmAccent.opacity(0.45), lineWidth: 1.5)
+                        )
+                        .shadow(color: RainaTheme.warmAccent.opacity(0.25), radius: 18, x: 0, y: 6)
+                        .padding(.horizontal, 28)
+
+                        // 多层柔和莫兰迪发光呼吸光环 + 跳动声波柱
+                        ZStack {
+                            Circle()
+                                .fill(RainaTheme.warmAccent.opacity(0.16))
+                                .frame(width: pulsePhase ? 168 : 116, height: pulsePhase ? 168 : 116)
+                            Circle()
+                                .fill(RainaTheme.primary.opacity(0.22))
+                                .frame(width: pulsePhase ? 132 : 96, height: pulsePhase ? 132 : 96)
+                            Circle()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [RainaTheme.warmAccent, RainaTheme.primary],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .frame(width: 82, height: 82)
+                                .shadow(color: RainaTheme.warmAccent.opacity(0.6), radius: pulsePhase ? 22 : 10)
+
+                            HStack(spacing: 5) {
+                                ForEach(0..<5, id: \.self) { idx in
+                                    Capsule()
+                                        .fill(.white)
+                                        .frame(width: 4, height: pulsePhase ? [16, 30, 38, 26, 18][idx] : [26, 16, 20, 34, 22][idx])
+                                }
+                            }
+                        }
+                        .onAppear {
+                            withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) {
+                                pulsePhase = true
+                            }
+                        }
+                        .onDisappear {
+                            pulsePhase = false
+                        }
+
+                        Text("松开手指即可修改文字并确认")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.bottom, 130)
+                    }
+                }
+                .allowsHitTesting(false)
+                .zIndex(10)
+            }
+
             // 设置页自动隐藏悬浮语音条，绝不遮挡设置项与底部操作
             if selectedTab != 3 {
             VStack(spacing: 10) {
-                // 实时录音悬浮转写条
-                if isHoldingToSpeak {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(RainaTheme.warmAccent)
-                                .frame(width: 8, height: 8)
-                            Text("正在离线聆听，松开即可编辑或确认…")
-                                .font(.caption.bold())
-                                .foregroundStyle(RainaTheme.warmAccent)
-                        }
-                        Text(coordinator.speechRecognizer.transcript.isEmpty ? "请直接开口说话…" : coordinator.speechRecognizer.transcript)
-                            .font(.body)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(14)
-                    .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 18))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18)
-                            .stroke(RainaTheme.warmAccent.opacity(0.45), lineWidth: 1)
-                    )
-                    .padding(.horizontal, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-
                 // 松手后弹出：可随时编辑修改识别文字再确认执行
                 if showEditableConfirmBar && !isHoldingToSpeak {
                     VStack(alignment: .leading, spacing: 10) {
@@ -143,8 +195,12 @@ struct ContentView: View {
                         }
                     }
                     .clipShape(Capsule())
-                    .shadow(color: RainaTheme.primary.opacity(0.32), radius: 10, x: 0, y: 4)
-                    .scaleEffect(isHoldingToSpeak ? 0.97 : 1.0)
+                    .overlay(
+                        Capsule()
+                            .stroke(isHoldingToSpeak ? Color.white.opacity(0.75) : Color.clear, lineWidth: 2)
+                    )
+                    .shadow(color: (isHoldingToSpeak ? RainaTheme.warmAccent : RainaTheme.primary).opacity(isHoldingToSpeak ? 0.65 : 0.32), radius: isHoldingToSpeak ? 18 : 10, x: 0, y: 4)
+                    .scaleEffect(isHoldingToSpeak ? 0.96 : 1.0)
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { _ in
@@ -194,6 +250,7 @@ struct ContentView: View {
             }
             .animation(.spring(response: 0.28, dampingFraction: 0.85), value: isHoldingToSpeak)
             .animation(.spring(response: 0.28, dampingFraction: 0.85), value: showEditableConfirmBar)
+            .zIndex(20)
             }
         }
         .sheet(isPresented: $showVoiceSheet) {
