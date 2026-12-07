@@ -119,10 +119,13 @@ public enum VoiceCommandParser {
         // 6. 兜底待办（未提时间时安排在30分钟后）
         if text.count >= 2 {
             let fallbackStart = referenceDate.addingTimeInterval(30 * 60)
+            let title = ChineseTimeParser.cleanScheduleTitle(from: text, matchedTimeStrings: [])
+            let (kind, durationSecs) = inferKindAndDuration(from: text, title: title, defaultMinutes: defaultDurationMinutes)
             let fallbackItem = ScheduleItem(
-                title: ChineseTimeParser.cleanScheduleTitle(from: text, matchedTimeStrings: []),
+                title: title,
                 startDate: fallbackStart,
-                endDate: fallbackStart.addingTimeInterval(TimeInterval(defaultDurationMinutes * 60)),
+                endDate: fallbackStart.addingTimeInterval(durationSecs),
+                kind: kind,
                 notes: "（未指定具体时间，已默认安排在30分钟后）"
             )
             return .createSchedules([fallbackItem])
@@ -174,10 +177,12 @@ public enum VoiceCommandParser {
 
             let recurrence = ChineseTimeParser.parseRecurrenceRule(from: segment)
             let title = ChineseTimeParser.cleanScheduleTitle(from: segment, matchedTimeStrings: parsedTime.matchedSubstrings)
+            let (kind, durationSecs) = inferKindAndDuration(from: segment, title: title, defaultMinutes: defaultDurationMinutes)
             let item = ScheduleItem(
                 title: title,
                 startDate: parsedTime.date,
-                endDate: parsedTime.date.addingTimeInterval(TimeInterval(defaultDurationMinutes * 60)),
+                endDate: parsedTime.date.addingTimeInterval(durationSecs),
+                kind: kind,
                 recurrence: recurrence,
                 leadMinutesOverride: parsedTime.isRelativeCountdown ? 0 : nil
             )
@@ -185,6 +190,46 @@ public enum VoiceCommandParser {
         }
 
         return results
+    }
+
+    /// 智能识别瞬间提醒 vs 计时任务，并自动推断合理时长
+    public static func inferKindAndDuration(from rawSegment: String, title: String, defaultMinutes: Int) -> (ScheduleKind, TimeInterval) {
+        let combined = "\(rawSegment) \(title)"
+
+        // 1. 瞬间行为关键词（拿外卖、喝水、吃药、打卡、取快递、发消息等）
+        let instantKeywords = [
+            "外卖", "快递", "喝水", "吃药", "维生素", "打卡", "签到", "签收",
+            "关火", "关灯", "关门", "缴费", "水电", "还款", "回消息", "回复",
+            "发邮件", "寄", "拿", "取", "领", "叫车", "抢票", "抢券", "喂猫", "浇花"
+        ]
+        if instantKeywords.contains(where: { combined.contains($0) }) {
+            return (.instant, 5 * 60)
+        }
+
+        // 2. 如果句子里明确说了耗时（避开“X分钟后”这种开始延迟词）
+        let withoutLeadDelay = rawSegment.replacingOccurrences(of: "分钟后", with: "")
+            .replacingOccurrences(of: "小时后", with: "")
+            .replacingOccurrences(of: "分钟之后", with: "")
+            .replacingOccurrences(of: "小时之后", with: "")
+        if let explicitSecs = ChineseTimeParser.parseDurationSeconds(from: withoutLeadDelay), explicitSecs >= 300 {
+            return (.timedTask, explicitSecs)
+        }
+
+        // 3. 常见计时任务智能默认时长
+        let longTasks90 = ["方案", "报告", "PPT", "ppt", "代码", "开发", "学习", "复习", "写作", "大扫除", "电影"]
+        if longTasks90.contains(where: { combined.contains($0) }) {
+            return (.timedTask, 90 * 60)
+        }
+        let mediumTasks60 = ["开会", "会议", "健身", "跑步", "运动", "瑜伽", "见客户", "面试", "约会", "上课", "聚餐", "复盘"]
+        if mediumTasks60.contains(where: { combined.contains($0) }) {
+            return (.timedTask, 60 * 60)
+        }
+        let shortTasks45 = ["看书", "阅读", "做饭", "洗澡", "整理", "收拾", "午休", "冥想"]
+        if shortTasks45.contains(where: { combined.contains($0) }) {
+            return (.timedTask, 45 * 60)
+        }
+
+        return (.timedTask, TimeInterval(max(5, defaultMinutes) * 60))
     }
 
     // MARK: - 饮食意图解析（需求5）

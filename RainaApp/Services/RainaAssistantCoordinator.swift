@@ -46,6 +46,26 @@ public final class RainaAssistantCoordinator {
 
         self.reminderOrchestrator.onNotificationAction = { [weak self] identifier, actionId in
             guard let self else { return }
+            if identifier.hasPrefix("schedule-") || identifier.hasPrefix("alarm-") {
+                let prefix = identifier.hasPrefix("schedule-") ? "schedule-" : "alarm-"
+                let uuidStr = String(identifier.dropFirst(prefix.count))
+                guard let uuid = UUID(uuidString: uuidStr),
+                      let item = self.store.schedules.first(where: { $0.id == uuid }) else { return }
+                if actionId == "ACTION_EXECUTE" {
+                    Task { @MainActor in
+                        if item.kind == .instant {
+                            // 瞬间行为点“即刻执行”直接标记完成并同步桌面日历 ✅
+                            if !item.isCompleted {
+                                await self.toggleScheduleComplete(id: uuid)
+                            }
+                        } else {
+                            // 计时任务点“即刻执行”记录实际开始时间开始计时
+                            self.startTimedTask(id: uuid)
+                        }
+                    }
+                }
+                return
+            }
             if identifier.hasPrefix("end-check-") {
                 let uuidStr = String(identifier.dropFirst("end-check-".count))
                 guard let uuid = UUID(uuidString: uuidStr),
@@ -273,11 +293,38 @@ public final class RainaAssistantCoordinator {
         }
     }
 
-    /// 切换日程完成状态，并同步更新苹果日历标题（桌面日历小组件直观显示 ✅）
+    /// 计时任务：记录实际开始时间（用于统计任务真实耗时与效率）
+    @MainActor
+    public func startTimedTask(id: UUID) {
+        guard let idx = store.schedules.firstIndex(where: { $0.id == id }) else { return }
+        store.schedules[idx].actualStartTime = Date()
+        store.schedules[idx].actualEndTime = nil
+        store.schedules[idx].updatedAt = Date()
+        store.saveSchedules()
+        SoundAndHapticManager.shared.triggerLightHaptic()
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        assistantFeedback = "▶️ 「\(store.schedules[idx].title)」已于 \(fmt.string(from: Date())) 开始计时，加油！"
+    }
+
+    /// 切换日程完成状态，并同步更新苹果日历标题（桌面日历小组件直观显示 ✅），计时任务自动记录实际完成时间
     @MainActor
     public func toggleScheduleComplete(id: UUID) async {
         scheduleManager.toggleComplete(id: id)
-        if let updated = store.schedules.first(where: { $0.id == id }) {
+        if let idx = store.schedules.firstIndex(where: { $0.id == id }) {
+            if store.schedules[idx].isCompleted {
+                if store.schedules[idx].kind == .timedTask {
+                    if store.schedules[idx].actualStartTime == nil {
+                        store.schedules[idx].actualStartTime = store.schedules[idx].startDate
+                    }
+                    store.schedules[idx].actualEndTime = Date()
+                    store.saveSchedules()
+                }
+            } else {
+                store.schedules[idx].actualEndTime = nil
+                store.saveSchedules()
+            }
+            let updated = store.schedules[idx]
             await reminderOrchestrator.syncCompletionToAppleCalendar(item: updated)
             if !updated.isCompleted {
                 _ = await reminderOrchestrator.scheduleReminder(for: updated, settings: store.settings)

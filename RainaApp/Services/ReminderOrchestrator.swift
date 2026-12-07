@@ -120,8 +120,8 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let sound = item.soundOverride ?? settings.selectedSound
         let triggerDate = item.startDate.addingTimeInterval(-TimeInterval(leadMinutes * 60))
 
-        // 安排结束时间主动确认弹窗（到计划结束时间问：完成了吗？可推迟或取消计划）
-        if settings.enableScheduleEndCheck && item.endDate > Date() {
+        // 仅对“计时任务”安排结束时间主动确认弹窗；“瞬间提醒”点即刻执行直接完成，不二次打扰
+        if item.kind == .timedTask && settings.enableScheduleEndCheck && item.endDate > Date() {
             await scheduleEndCheckNotification(for: item, settings: settings, soundOverride: sound)
         }
 

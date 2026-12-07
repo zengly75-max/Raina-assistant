@@ -53,7 +53,13 @@ public enum DailyReportGenerator {
 
         if totalCount > 0 {
             let praise = completedCount == totalCount ? "每一件都稳稳拿下，你也太棒了吧！" : "没做完的咱放明天，你已经足够努力啦。"
-            lines.append("📋 今天完成了 \(completedCount)/\(totalCount) 件安排，\(praise)")
+            let timedCompleted = todaySchedules.filter { $0.isCompleted && $0.kind == .timedTask }
+            let totalFocusMins = timedCompleted.compactMap(\.actualDurationMinutes).reduce(0, +)
+            if totalFocusMins > 0 {
+                lines.append("📋 今天完成了 \(completedCount)/\(totalCount) 件安排，计时任务累计专注 \(totalFocusMins) 分钟，\(praise)")
+            } else {
+                lines.append("📋 今天完成了 \(completedCount)/\(totalCount) 件安排，\(praise)")
+            }
         } else {
             lines.append("📋 今天节奏舒缓，好好照顾自己就是最重要的日程。")
         }

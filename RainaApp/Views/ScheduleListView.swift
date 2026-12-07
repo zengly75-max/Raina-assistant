@@ -100,6 +100,8 @@ private struct ScheduleRowView: View {
                     Text(item.title)
                         .font(.headline)
                         .strikethrough(item.isCompleted)
+                    Text(item.kind == .instant ? "⚡" : "⏱️")
+                        .font(.caption)
                     if item.recurrence != .none {
                         Text(item.recurrence.displayName)
                             .font(.caption2)
@@ -108,9 +110,15 @@ private struct ScheduleRowView: View {
                             .background(.indigo.opacity(0.15), in: Capsule())
                     }
                 }
-                Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                if let actualMins = item.actualDurationMinutes {
+                    Text("实际耗时 \(actualMins) 分钟（计划 \(item.plannedDurationMinutes) 分钟）")
+                        .font(.subheadline)
+                        .foregroundStyle(.green)
+                } else {
+                    Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
 
                 let effectiveMode = item.reminderModeOverride ?? coordinator.store.settings.defaultReminderMode
                 let effectiveLead = item.leadMinutesOverride ?? coordinator.store.settings.defaultLeadMinutes(for: item.startDate)
@@ -149,8 +157,16 @@ private struct ScheduleEditorSheet: View {
             Form {
                 Section("基本信息") {
                     TextField("日程标题", text: $item.title)
+                    Picker("日程类型", selection: $item.kind) {
+                        ForEach(ScheduleKind.allCases) { k in
+                            Text(k.displayName).tag(k)
+                        }
+                    }
+                    .pickerStyle(.segmented)
                     DatePicker("开始时间", selection: $item.startDate)
-                    DatePicker("结束时间", selection: $item.endDate)
+                    if item.kind == .timedTask {
+                        DatePicker("结束时间", selection: $item.endDate)
+                    }
                     Picker("重复规则", selection: $item.recurrence) {
                         ForEach(RecurrenceRule.allCases) { rule in
                             Text(rule.displayName).tag(rule)

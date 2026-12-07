@@ -75,15 +75,37 @@ public enum RecurrenceRule: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 }
 
+/// 日程类型：瞬间提醒 vs 计时任务
+public enum ScheduleKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// 瞬间行为（如拿外卖、喝水、吃药、打卡）：提醒后点“即刻执行”直接标完成，不二次打扰
+    case instant = "instant"
+    /// 计时任务（如开会、健身、写方案、学习）：记录实际开始与完成时间，统计耗时与效率
+    case timedTask = "timed_task"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .instant: return "⚡ 瞬间提醒"
+        case .timedTask: return "⏱️ 计时任务"
+        }
+    }
+}
+
 /// 日程实体（全离线本地保存）
 public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
     public var title: String
     public var startDate: Date
     public var endDate: Date
+    public var kind: ScheduleKind
     public var recurrence: RecurrenceRule
     public var notes: String
     public var isCompleted: Bool
+
+    /// 实际开始与实际完成时间（用于计时任务统计真实时长与效率）
+    public var actualStartTime: Date?
+    public var actualEndTime: Date?
 
     /// 单条日程覆盖设置（nil 表示使用全局默认设置）
     public var reminderModeOverride: ReminderMode?
@@ -104,9 +126,12 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         title: String,
         startDate: Date,
         endDate: Date? = nil,
+        kind: ScheduleKind = .timedTask,
         recurrence: RecurrenceRule = .none,
         notes: String = "",
         isCompleted: Bool = false,
+        actualStartTime: Date? = nil,
+        actualEndTime: Date? = nil,
         reminderModeOverride: ReminderMode? = nil,
         leadMinutesOverride: Int? = nil,
         soundOverride: SoundOption? = nil,
@@ -118,10 +143,13 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         self.id = id
         self.title = title
         self.startDate = startDate
-        self.endDate = endDate ?? startDate.addingTimeInterval(3600)
+        self.endDate = endDate ?? startDate.addingTimeInterval(kind == .instant ? 300 : 1800)
+        self.kind = kind
         self.recurrence = recurrence
         self.notes = notes
         self.isCompleted = isCompleted
+        self.actualStartTime = actualStartTime
+        self.actualEndTime = actualEndTime
         self.reminderModeOverride = reminderModeOverride
         self.leadMinutesOverride = leadMinutesOverride
         self.soundOverride = soundOverride
@@ -129,6 +157,45 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         self.allowOverlapConfirmed = allowOverlapConfirmed
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    /// 实际耗时（分钟），仅对已开始并完成的计时任务有效
+    public var actualDurationMinutes: Int? {
+        guard let start = actualStartTime, let end = actualEndTime else { return nil }
+        return max(1, Int(end.timeIntervalSince(start) / 60))
+    }
+
+    /// 计划耗时（分钟）
+    public var plannedDurationMinutes: Int {
+        max(1, Int(endDate.timeIntervalSince(startDate) / 60))
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, startDate, endDate, kind, recurrence, notes, isCompleted
+        case actualStartTime, actualEndTime
+        case reminderModeOverride, leadMinutesOverride, soundOverride
+        case appleCalendarEventId, allowOverlapConfirmed, createdAt, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        startDate = try c.decode(Date.self, forKey: .startDate)
+        endDate = try c.decode(Date.self, forKey: .endDate)
+        kind = try c.decodeIfPresent(ScheduleKind.self, forKey: .kind) ?? .timedTask
+        recurrence = try c.decodeIfPresent(RecurrenceRule.self, forKey: .recurrence) ?? .none
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        isCompleted = try c.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false
+        actualStartTime = try c.decodeIfPresent(Date.self, forKey: .actualStartTime)
+        actualEndTime = try c.decodeIfPresent(Date.self, forKey: .actualEndTime)
+        reminderModeOverride = try c.decodeIfPresent(ReminderMode.self, forKey: .reminderModeOverride)
+        leadMinutesOverride = try c.decodeIfPresent(Int.self, forKey: .leadMinutesOverride)
+        soundOverride = try c.decodeIfPresent(SoundOption.self, forKey: .soundOverride)
+        appleCalendarEventId = try c.decodeIfPresent(String.self, forKey: .appleCalendarEventId)
+        allowOverlapConfirmed = try c.decodeIfPresent(Bool.self, forKey: .allowOverlapConfirmed) ?? false
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 }
 

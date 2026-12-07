@@ -196,14 +196,50 @@ struct TodayDashboardView: View {
                                 .foregroundStyle(item.isCompleted ? .green : .secondary)
                         }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title)
-                                .strikethrough(item.isCompleted)
-                                .font(.subheadline.weight(.medium))
-                            Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                Text(item.title)
+                                    .strikethrough(item.isCompleted)
+                                    .font(.subheadline.weight(.medium))
+                                Text(item.kind == .instant ? "⚡ 瞬间" : "⏱️ 计时")
+                                    .font(.caption2)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background((item.kind == .instant ? Color.teal : Color.indigo).opacity(0.15), in: Capsule())
+                            }
+                            if item.kind == .instant {
+                                Text("提醒时间 \(formatTime(item.startDate))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else if let actualMins = item.actualDurationMinutes {
+                                Text("\(formatTime(item.startDate))-\(formatTime(item.endDate)) · 实耗 \(actualMins)m（计划 \(item.plannedDurationMinutes)m）")
+                                    .font(.caption)
+                                    .foregroundStyle(.green)
+                            } else if let startedAt = item.actualStartTime {
+                                Text("进行中（\(formatTime(startedAt)) 开始）· 计划 \(item.plannedDurationMinutes)m")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            } else {
+                                Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))（计划 \(item.plannedDurationMinutes)m）")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Spacer()
+                        if !item.isCompleted && item.kind == .timedTask && item.actualStartTime == nil {
+                            Button("▶️ 开始") {
+                                coordinator.startTimedTask(id: item.id)
+                            }
+                            .font(.caption2.bold())
+                            .buttonStyle(.bordered)
+                            .tint(.indigo)
+                        } else if !item.isCompleted && item.kind == .instant {
+                            Button("即刻执行") {
+                                Task { await coordinator.toggleScheduleComplete(id: item.id) }
+                            }
+                            .font(.caption2.bold())
+                            .buttonStyle(.bordered)
+                            .tint(.teal)
+                        }
                         if item.allowOverlapConfirmed {
                             Text("并行")
                                 .font(.caption2)
