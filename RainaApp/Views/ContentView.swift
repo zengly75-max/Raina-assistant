@@ -135,11 +135,13 @@ struct ContentView: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
-                    .background(
-                        isHoldingToSpeak
-                        ? AnyShapeStyle(RainaTheme.warmAccent)
-                        : AnyShapeStyle(RainaTheme.primaryGradient)
-                    )
+                    .background {
+                        if isHoldingToSpeak {
+                            RainaTheme.warmAccent
+                        } else {
+                            RainaTheme.primaryGradient
+                        }
+                    }
                     .clipShape(Capsule())
                     .shadow(color: RainaTheme.primary.opacity(0.32), radius: 10, x: 0, y: 4)
                     .scaleEffect(isHoldingToSpeak ? 0.97 : 1.0)
