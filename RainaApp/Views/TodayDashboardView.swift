@@ -50,9 +50,8 @@ struct TodayDashboardView: View {
             .navigationTitle("Raina 今日")
             .sheet(item: $editingScheduleItem) { item in
                 ScheduleEditorSheet(initialItem: item) { updated in
-                    coordinator.scheduleManager.updateSchedule(updated)
                     Task {
-                        _ = await coordinator.reminderOrchestrator.scheduleReminder(for: updated, settings: coordinator.store.settings)
+                        await coordinator.updateScheduleAndSync(updated)
                     }
                 }
             }

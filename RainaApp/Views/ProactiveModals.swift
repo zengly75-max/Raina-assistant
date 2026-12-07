@@ -248,7 +248,7 @@ struct ScheduleStartActionSheet: View {
     @Environment(RainaAssistantCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
     let item: ScheduleItem
-    @State private var postponeMinutes = 10
+    @State private var postponeText = "10"
 
     var body: some View {
         NavigationStack {
@@ -312,7 +312,7 @@ struct ScheduleStartActionSheet: View {
 
                 HStack {
                     Text("推迟")
-                    TextField("10", value: $postponeMinutes, format: .number)
+                    TextField("10", text: $postponeText)
                         .keyboardType(.numberPad)
                         .multilineTextAlignment(.center)
                         .frame(width: 60)
@@ -320,11 +320,9 @@ struct ScheduleStartActionSheet: View {
                     Text("分钟")
                     Spacer()
                     Button("⏰ 延迟") {
-                        let secs = TimeInterval(max(1, postponeMinutes) * 60)
-                        if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: secs, newStartDate: nil) {
-                            Task {
-                                _ = await coordinator.reminderOrchestrator.scheduleReminder(for: updated, settings: coordinator.store.settings)
-                            }
+                        let mins = max(1, Int(postponeText.trimmingCharacters(in: .whitespaces)) ?? 10)
+                        Task {
+                            await coordinator.postponeFromReminder(id: item.id, delayMinutes: mins)
                         }
                         dismiss()
                     }

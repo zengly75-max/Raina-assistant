@@ -256,9 +256,24 @@ public enum ChineseTimeParser {
         return calendar.date(byAdding: .day, value: delta, to: calendar.startOfDay(for: referenceDate)) ?? referenceDate
     }
 
+    /// 提取单条日程的提前提醒时长（如“提前1分钟提醒我就可以了”、“提前10分钟通知”、“准点提醒”、“不用提前提醒”）
+    public static func extractLeadMinutesOverride(from text: String) -> (minutes: Int, matched: String)? {
+        if let zeroMatch = firstMatch(pattern: "(?:不用|不需要|不要|别)提前(?:提醒|通知|叫我)?|(?:准点|到点)(?:提醒|通知|叫我)我?", in: text) {
+            return (0, zeroMatch.full)
+        }
+        if let m = firstMatch(pattern: "提前\\s*([0-9一二两三四五六七八九十]{1,3})\\s*(?:分钟|分)\\s*(?:提醒我?|通知我?|叫我|提示我?|闹钟|就?可以了?|就?行了?|就?好了?|即可)(?:就?可以了?|就?行了?|就?好了?|即可)?", in: text),
+           let mins = parseChineseOrArabicNumber(m.groups[1]) {
+            return (max(0, mins), m.full)
+        }
+        return nil
+    }
+
     /// 去除时间与重复词后的标题清洗
     public static func cleanScheduleTitle(from raw: String, matchedTimeStrings: [String]) -> String {
         var title = raw
+        if let lead = extractLeadMinutesOverride(from: title) {
+            title = title.replacingOccurrences(of: lead.matched, with: "")
+        }
         for sub in matchedTimeStrings {
             title = title.replacingOccurrences(of: sub, with: "")
         }

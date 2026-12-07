@@ -64,7 +64,12 @@ struct VoiceAssistantSheet: View {
                     Button("执行") {
                         let text = manualInput
                         manualInput = ""
-                        Task { await coordinator.handleCommand(text) }
+                        Task {
+                            await coordinator.handleCommand(text)
+                            if coordinator.pendingVoiceDraft != nil {
+                                dismiss()
+                            }
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(RainaTheme.primary)
@@ -120,7 +125,12 @@ struct VoiceAssistantSheet: View {
 
     private func quickSampleChip(_ text: String) -> some View {
         Button(text) {
-            Task { await coordinator.handleCommand(text) }
+            Task {
+                await coordinator.handleCommand(text)
+                if coordinator.pendingVoiceDraft != nil {
+                    dismiss()
+                }
+            }
         }
         .font(.caption)
         .padding(.horizontal, 10)

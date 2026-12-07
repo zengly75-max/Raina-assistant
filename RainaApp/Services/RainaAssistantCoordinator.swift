@@ -9,6 +9,13 @@ public struct PendingScheduleConflictResolution: Identifiable {
     public let suggestedStartDate: Date
 }
 
+/// 语音识别后待用户核对微调的日程预填表单草稿
+public struct PendingVoiceScheduleDraft: Identifiable {
+    public let id = UUID()
+    public let originalText: String
+    public var items: [ScheduleItem]
+}
+
 /// Raina 中央协调器：串联离线语音、日程冲突、提醒、健康与饮食（需求1-8）
 @Observable
 public final class RainaAssistantCoordinator {
@@ -63,6 +70,8 @@ public final class RainaAssistantCoordinator {
     public var pendingEndCheckItem: ScheduleItem?
     /// 待用户操作的“到点开始/瞬间行为”提醒弹窗
     public var pendingStartActionItem: ScheduleItem?
+    /// 语音识别后的预填表单草稿（供用户核对/微调闹钟、震动、提前分钟、重复后再正式创建）
+    public var pendingVoiceDraft: PendingVoiceScheduleDraft?
     /// 保留兼容字段
     public var shouldShowWakeupMealPrompt: Bool = false
 
@@ -97,9 +106,7 @@ public final class RainaAssistantCoordinator {
                         self.startTimedTask(id: uuid)
                     case "ACTION_SNOOZE_CUSTOM":
                         let mins = max(1, Int(userInputText ?? "") ?? 15)
-                        if let updated = self.scheduleManager.postponeSchedule(id: uuid, delaySeconds: TimeInterval(mins * 60), newStartDate: nil) {
-                            _ = await self.reminderOrchestrator.scheduleReminder(for: updated, settings: self.store.settings)
-                        }
+                        await self.postponeFromReminder(id: uuid, delayMinutes: mins)
                     case "ACTION_EXECUTE":
                         if item.kind == .instant {
                             if !item.isCompleted { await self.toggleScheduleComplete(id: uuid) }
@@ -243,7 +250,8 @@ public final class RainaAssistantCoordinator {
         let intent = VoiceCommandParser.parse(text, defaultDurationMinutes: store.settings.defaultDurationMinutes)
         switch intent {
         case .createSchedules(let items):
-            await processNewSchedules(items)
+            // 弹出语音智能填单确认表单，让用户核对/微调标题、时间、时长、重复、闹钟、静音震动与提前分钟后再正式创建
+            pendingVoiceDraft = PendingVoiceScheduleDraft(originalText: text, items: items)
 
         case .viewSchedules(let targetDay):
             let day = targetDay ?? Date()
@@ -262,10 +270,23 @@ public final class RainaAssistantCoordinator {
                 assistantFeedback = "没有找到可调整时间的待办日程。"
                 return
             }
-            if let updated = scheduleManager.postponeSchedule(id: target.id, delaySeconds: delaySeconds, newStartDate: newDate) {
-                reminderOrchestrator.cancelScheduleReminder(for: target)
+            var resolvedNewDate = newDate
+            // 如果用户只说了“延后到明天/后天”而没说具体几点，保留原日程的时分，避免被改成早上9点
+            if delaySeconds == nil, let nd = newDate {
+                let parsedCheck = ChineseTimeParser.parseDateTime(from: text)
+                if parsedCheck?.hasExplicitTime == false {
+                    let cal = Calendar.current
+                    let origHM = cal.dateComponents([.hour, .minute], from: target.startDate)
+                    var targetComps = cal.dateComponents([.year, .month, .day], from: nd)
+                    targetComps.hour = origHM.hour
+                    targetComps.minute = origHM.minute
+                    targetComps.second = 0
+                    resolvedNewDate = cal.date(from: targetComps) ?? nd
+                }
+            }
+            if let updated = scheduleManager.postponeSchedule(id: target.id, delaySeconds: delaySeconds, newStartDate: resolvedNewDate) {
                 let newId = await reminderOrchestrator.scheduleReminder(for: updated, settings: store.settings)
-                if let newId {
+                if let newId, newId != updated.appleCalendarEventId {
                     var copy = updated
                     copy.appleCalendarEventId = newId
                     scheduleManager.updateSchedule(copy)
@@ -276,8 +297,14 @@ public final class RainaAssistantCoordinator {
                 assistantFeedback = "✅ 已将「\(updated.title)」\(verb)到 \(fmt.string(from: updated.startDate))，并同步苹果日历。"
             }
 
-        case .editSchedule(let keyword, let newTitle, let newDate, let newDurationSeconds):
-            guard var target = scheduleManager.findSchedule(matching: keyword, fullText: text) else {
+        case .editSchedule(let keyword, let newTitle, let newDate, let newDurationSeconds, let newLeadMinutes):
+            let foundTarget: ScheduleItem? = {
+                if keyword.isEmpty, newLeadMinutes != nil {
+                    return store.schedules.filter { !$0.isCompleted }.max(by: { $0.createdAt < $1.createdAt })
+                }
+                return scheduleManager.findSchedule(matching: keyword, fullText: text)
+            }()
+            guard var target = foundTarget else {
                 assistantFeedback = "没有找到需要修改的日程“\(keyword)”。"
                 return
             }
@@ -291,11 +318,20 @@ public final class RainaAssistantCoordinator {
                 target.startDate = newDate
                 target.endDate = newDate.addingTimeInterval(dur)
             }
-            let conflicts = scheduleManager.detectConflicts(for: target, excludingId: target.id)
+            if let newLeadMinutes {
+                target.leadMinutesOverride = max(0, newLeadMinutes)
+            }
+            let conflicts = (newDate != nil || newDurationSeconds != nil)
+                ? scheduleManager.detectConflicts(for: target, excludingId: target.id)
+                : []
             if conflicts.isEmpty {
-                scheduleManager.updateSchedule(target)
-                _ = await reminderOrchestrator.scheduleReminder(for: target, settings: store.settings)
-                assistantFeedback = "✅ 已更新日程「\(target.title)」（计划时长 \(target.plannedDurationMinutes) 分钟）。"
+                await updateScheduleAndSync(target, showBriefToast: false)
+                if let lead = newLeadMinutes {
+                    let leadDesc = lead == 0 ? "准点提醒（不提前）" : "提前 \(lead) 分钟提醒"
+                    assistantFeedback = "✅ 已将「\(target.title)」改为\(leadDesc)，并已同步通知与苹果日历。"
+                } else {
+                    assistantFeedback = "✅ 已更新日程「\(target.title)」（计划时长 \(target.plannedDurationMinutes) 分钟），已同步苹果日历。"
+                }
             } else {
                 let suggested = scheduleManager.suggestNextAvailableStart(
                     after: target.startDate,
@@ -343,6 +379,48 @@ public final class RainaAssistantCoordinator {
         case .unknown(let raw):
             assistantFeedback = "我听到你说：“\(raw)”。你可以试试说“明天上午9点开会，然后下午3点健身”、“把周末提前提醒改成20分钟”或“我下班了”。"
         }
+    }
+
+    /// 统一更新日程并同步通知与苹果日历（确保写回最新 appleCalendarEventId）
+    @MainActor
+    public func updateScheduleAndSync(_ updated: ScheduleItem, showBriefToast: Bool = true) async {
+        var working = updated
+        scheduleManager.updateSchedule(working)
+        if let eventId = await reminderOrchestrator.scheduleReminder(for: working, settings: store.settings),
+           eventId != working.appleCalendarEventId {
+            working.appleCalendarEventId = eventId
+            scheduleManager.updateSchedule(working)
+        }
+        if showBriefToast {
+            let calNote = reminderOrchestrator.hasCalendarFullAccess ? "，已同步苹果日历" : ""
+            showToast("✅ 已更新「\(working.title)」（\(working.plannedDurationMinutes)分钟）\(calNote)", durationSeconds: 5.0)
+        }
+    }
+
+    /// 从预备弹窗/锁屏通知回复延迟：移动时间、清除旧提醒、避免在原计划时间重复提醒并同步苹果日历
+    @MainActor
+    public func postponeFromReminder(id: UUID, delayMinutes: Int) async {
+        let mins = max(1, delayMinutes)
+        guard let oldItem = store.schedules.first(where: { $0.id == id }) else { return }
+        let oldStart = oldItem.startDate
+        guard var updated = scheduleManager.postponeSchedule(id: id, delaySeconds: TimeInterval(mins * 60), newStartDate: nil) else { return }
+
+        // 如果推迟后减去默认提前分钟，新提醒时间仍落在原计划时间附近或已经过去，则本次改为准点提醒，避免原计划时间重复弹窗
+        let currentLead = updated.leadMinutesOverride ?? store.settings.defaultLeadMinutes(for: updated.startDate)
+        let candidateTrigger = updated.startDate.addingTimeInterval(-TimeInterval(currentLead * 60))
+        if candidateTrigger <= oldStart.addingTimeInterval(60) || candidateTrigger <= Date().addingTimeInterval(60) {
+            updated.leadMinutesOverride = 0
+            scheduleManager.updateSchedule(updated)
+        }
+
+        if let eventId = await reminderOrchestrator.scheduleReminder(for: updated, settings: store.settings),
+           eventId != updated.appleCalendarEventId {
+            updated.appleCalendarEventId = eventId
+            scheduleManager.updateSchedule(updated)
+        }
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        showToast("⏰ 已延迟 \(mins) 分钟至 \(fmt.string(from: updated.startDate))，原时间不再重复提醒", durationSeconds: 5.0)
     }
 
     /// 计时任务：记录实际开始时间（用于统计任务真实耗时与效率）

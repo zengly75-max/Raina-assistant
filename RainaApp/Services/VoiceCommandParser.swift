@@ -8,8 +8,8 @@ public enum VoiceIntent: Equatable, Sendable {
     case viewSchedules(targetDay: Date?)
     /// 推迟日程（按关键词匹配，指定推迟秒数或具体新时间）
     case postponeSchedule(keyword: String, delaySeconds: TimeInterval?, newDate: Date?)
-    /// 编辑日程（按关键词修改标题、开始时间或时长）
-    case editSchedule(keyword: String, newTitle: String?, newDate: Date?, newDurationSeconds: TimeInterval?)
+    /// 编辑日程（按关键词修改标题、开始时间、时长或单条提前提醒分钟）
+    case editSchedule(keyword: String, newTitle: String?, newDate: Date?, newDurationSeconds: TimeInterval?, newLeadMinutes: Int?)
     /// 删除日程（按关键词匹配）
     case deleteSchedule(keyword: String)
     /// 记录计划用餐时间（需求5）
@@ -80,33 +80,53 @@ public enum VoiceCommandParser {
             return mealIntent
         }
 
-        // 4. 识别日程操作：删除、推迟、编辑、查看
+        // 4. 识别日程操作：删除、单条修改提前提醒、推迟/提前、编辑、查看
         if text.hasPrefix("删除") || text.contains("取消") && text.contains("日程") || text.contains("删掉") {
-            let keyword = extractTargetKeyword(from: text, actionWords: ["删除", "删掉", "取消", "日程", "提醒", "的"])
+            let keyword = extractTargetKeyword(from: text, actionWords: ["删除", "删掉", "取消", "日程", "提醒", "事项", "任务", "的"])
             return .deleteSchedule(keyword: keyword)
         }
 
-        // 支持语音“提前30分钟 / 提前到2点”
-        if text.contains("提前") && !text.contains("默认") && !text.contains("设置") && !text.contains("提醒时长") {
-            let advanceSecs = ChineseTimeParser.parseDurationSeconds(from: text)
-            let newDate = advanceSecs == nil ? ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date : nil
-            let keyword = extractPostponeKeyword(from: text.replacingOccurrences(of: "提前", with: "推迟"))
-            return .postponeSchedule(keyword: keyword.isEmpty ? text : keyword, delaySeconds: advanceSecs.map { -$0 }, newDate: newDate)
+        // 4.1 单条修改提前提醒时长（如“这个事项提前1分钟提醒我就可以了”、“把大扫除改成提前2分钟提醒”）
+        // 如果同时包含新的具体时刻（如“今晚9点洗澡提前1分钟提醒我”），则走新建日程逻辑
+        if let leadOverride = ChineseTimeParser.extractLeadMinutesOverride(from: text) {
+            let textWithoutLead = text.replacingOccurrences(of: leadOverride.matched, with: "")
+            let hasNewScheduleTime = ChineseTimeParser.parseDateTime(from: textWithoutLead, referenceDate: referenceDate, calendar: calendar) != nil
+            let isModifyingExisting = text.contains("这个") || text.contains("那个") || text.contains("刚才") || text.contains("事项") || text.contains("日程") || text.contains("改") || !hasNewScheduleTime
+            if isModifyingExisting && !hasNewScheduleTime {
+                let kw = extractTargetKeyword(
+                    from: textWithoutLead,
+                    actionWords: ["把", "将", "这个", "那个", "刚才的", "刚才", "待会的", "待会", "事项", "任务", "日程", "计划", "改成", "改为", "修改", "设置", "提醒我", "提醒", "就可以了", "就可以", "就行", "就好", "的", "我"]
+                )
+                return .editSchedule(keyword: kw, newTitle: nil, newDate: nil, newDurationSeconds: nil, newLeadMinutes: leadOverride.minutes)
+            }
         }
 
+        // 4.2 推迟 / 延后（优先于单纯“提前”判断，防止“待会的XX事项提前延后一天”被误判为提前！）
         let postponeTriggers = ["推迟", "延后", "顺延", "延迟", "晚点", "晚了", "往后挪", "后延"]
         if postponeTriggers.contains(where: { text.contains($0) }) {
             let delay = ChineseTimeParser.parseDurationSeconds(from: text)
             let newDate = delay == nil ? ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date : nil
             let keyword = extractPostponeKeyword(from: text)
-            return .postponeSchedule(keyword: keyword.isEmpty ? text : keyword, delaySeconds: delay, newDate: newDate)
+            return .postponeSchedule(keyword: keyword, delaySeconds: delay, newDate: newDate)
+        }
+
+        // 4.3 提前开始时间（如“把开会提前30分钟 / 提前一天 / 提前到2点”，排除“提前X分钟提醒”）
+        if text.contains("提前")
+            && !text.contains("默认")
+            && !text.contains("设置")
+            && !text.contains("提醒时长")
+            && ChineseTimeParser.extractLeadMinutesOverride(from: text) == nil {
+            let advanceSecs = ChineseTimeParser.parseDurationSeconds(from: text)
+            let newDate = advanceSecs == nil ? ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date : nil
+            let keyword = extractPostponeKeyword(from: text.replacingOccurrences(of: "提前", with: "推迟"))
+            return .postponeSchedule(keyword: keyword, delaySeconds: advanceSecs.map { -$0 }, newDate: newDate)
         }
 
         if (text.contains("修改") || text.contains("改到") || text.contains("改成") || text.contains("改为")) && !text.contains("设置") {
             let newDuration = ChineseTimeParser.parseDurationSeconds(from: text)
             let newDate = newDuration == nil ? ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date : nil
-            let keyword = extractTargetKeyword(from: text, actionWords: ["把", "将", "修改", "日程", "时长", "改到", "改成", "改为", "的"])
-            return .editSchedule(keyword: keyword, newTitle: nil, newDate: newDate, newDurationSeconds: newDuration)
+            let keyword = extractTargetKeyword(from: text, actionWords: ["把", "将", "待会的", "待会", "修改", "日程", "事项", "任务", "时长", "改到", "改成", "改为", "的"])
+            return .editSchedule(keyword: keyword, newTitle: nil, newDate: newDate, newDurationSeconds: newDuration, newLeadMinutes: nil)
         }
 
         if text.contains("查看") || text.contains("有什么日程") || text.contains("什么安排") || text.contains("日程表") {
@@ -130,6 +150,7 @@ public enum VoiceCommandParser {
         // 4.6 多星期重复语音：如“每周三周日提醒我大扫除 19点开始”、“每周一三五晚上8点健身”
         let multiWeekdays = ChineseTimeParser.extractAllWeekdays(from: text)
         if multiWeekdays.count >= 2 {
+            let leadOverride = ChineseTimeParser.extractLeadMinutesOverride(from: text)?.minutes
             let parsedFull = ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)
             let timeComps = parsedFull.map { calendar.dateComponents([.hour, .minute], from: $0.date) }
             let hour = timeComps?.hour ?? 9
@@ -155,7 +176,8 @@ public enum VoiceCommandParser {
                     kind: kind,
                     category: category,
                     recurrence: isWeekly ? .weekly : .none,
-                    reminderModeOverride: category == .priority ? .alarmTimer : nil
+                    reminderModeOverride: category == .priority ? .alarmTimer : nil,
+                    leadMinutesOverride: leadOverride
                 ))
             }
             if !multiItems.isEmpty {
@@ -218,24 +240,34 @@ public enum VoiceCommandParser {
             .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
-        // 合并保护：如果某段只有时间没有事件标题（如“19点开始”），合并回前一段，避免把时间与事件拆散
+        // 合并保护：如果某段只有时间或只有“提前X分钟提醒”没有事件标题，合并回前一段，避免拆散
         var segments: [String] = []
         for seg in rawSegments {
-            if let prev = segments.last,
-               let timeOnly = ChineseTimeParser.parseDateTime(from: seg, referenceDate: referenceDate, calendar: calendar),
-               ChineseTimeParser.cleanScheduleTitle(from: seg, matchedTimeStrings: timeOnly.matchedSubstrings) == "待办日程" {
-                segments[segments.count - 1] = "\(prev) \(seg)"
-            } else {
-                segments.append(seg)
+            if let prev = segments.last {
+                let isLeadOnly = ChineseTimeParser.extractLeadMinutesOverride(from: seg) != nil
+                    && ChineseTimeParser.cleanScheduleTitle(from: seg, matchedTimeStrings: []) == "待办日程"
+                let isTimeOnly: Bool = {
+                    if let timeOnly = ChineseTimeParser.parseDateTime(from: seg, referenceDate: referenceDate, calendar: calendar) {
+                        return ChineseTimeParser.cleanScheduleTitle(from: seg, matchedTimeStrings: timeOnly.matchedSubstrings) == "待办日程"
+                    }
+                    return false
+                }()
+                if isLeadOnly || isTimeOnly {
+                    segments[segments.count - 1] = "\(prev) \(seg)"
+                    continue
+                }
             }
+            segments.append(seg)
         }
 
         var results: [ScheduleItem] = []
         var inheritedDay: Date? = nil
 
         for segment in segments {
+            let leadOverride = ChineseTimeParser.extractLeadMinutesOverride(from: segment)
+            let parseSource = leadOverride.map { segment.replacingOccurrences(of: $0.matched, with: "") } ?? segment
             guard let parsedTime = ChineseTimeParser.parseDateTime(
-                from: segment,
+                from: parseSource,
                 referenceDate: referenceDate,
                 inheritedDay: inheritedDay,
                 calendar: calendar
@@ -247,11 +279,12 @@ public enum VoiceCommandParser {
                 inheritedDay = calendar.startOfDay(for: parsedTime.date)
             }
 
-            let recurrence = ChineseTimeParser.parseRecurrenceRule(from: segment)
-            let intervalDays = ChineseTimeParser.parseEveryNDaysInterval(from: segment)
-            let title = ChineseTimeParser.cleanScheduleTitle(from: segment, matchedTimeStrings: parsedTime.matchedSubstrings)
-            let (kind, durationSecs) = inferKindAndDuration(from: segment, title: title, defaultMinutes: defaultDurationMinutes)
-            let category = inferCategory(from: segment, title: title, kind: kind)
+            let recurrence = ChineseTimeParser.parseRecurrenceRule(from: parseSource)
+            let intervalDays = ChineseTimeParser.parseEveryNDaysInterval(from: parseSource)
+            let title = ChineseTimeParser.cleanScheduleTitle(from: parseSource, matchedTimeStrings: parsedTime.matchedSubstrings)
+            let (kind, durationSecs) = inferKindAndDuration(from: parseSource, title: title, defaultMinutes: defaultDurationMinutes)
+            let category = inferCategory(from: parseSource, title: title, kind: kind)
+            let effectiveLead = leadOverride?.minutes ?? (parsedTime.isRelativeCountdown ? 0 : nil)
             let item = ScheduleItem(
                 title: title,
                 startDate: parsedTime.date,
@@ -261,7 +294,7 @@ public enum VoiceCommandParser {
                 recurrence: recurrence,
                 recurrenceIntervalDays: intervalDays,
                 reminderModeOverride: category == .priority ? .alarmTimer : nil,
-                leadMinutesOverride: parsedTime.isRelativeCountdown ? 0 : nil
+                leadMinutesOverride: effectiveLead
             )
             results.append(item)
         }
@@ -583,7 +616,12 @@ public enum VoiceCommandParser {
                 break
             }
         }
-        for w in ["把", "将", "我的", "日程", "提醒", "给", "帮我", "请"] {
+        for w in [
+            "待会的", "待会", "等下的", "等会的", "等下", "等会", "一会儿的", "一会儿",
+            "接下来的", "接下来", "刚才的", "刚才", "那个", "这个",
+            "事项", "任务", "计划", "日程", "提醒", "安排",
+            "把", "将", "我的", "给", "帮我", "请", "提前"
+        ] {
             result = result.replacingOccurrences(of: w, with: "")
         }
         return result.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))

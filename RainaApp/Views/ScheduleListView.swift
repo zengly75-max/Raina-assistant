@@ -126,9 +126,8 @@ struct ScheduleListView: View {
             }
             .sheet(item: $editingItem) { item in
                 ScheduleEditorSheet(initialItem: item) { updated in
-                    coordinator.scheduleManager.updateSchedule(updated)
                     Task {
-                        _ = await coordinator.reminderOrchestrator.scheduleReminder(for: updated, settings: coordinator.store.settings)
+                        await coordinator.updateScheduleAndSync(updated)
                     }
                 }
             }
@@ -153,7 +152,7 @@ struct ScheduleListView: View {
                 Button {
                     Task {
                         if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: -1800, newStartDate: nil) {
-                            _ = await coordinator.reminderOrchestrator.scheduleReminder(for: updated, settings: coordinator.store.settings)
+                            await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
                             coordinator.showToast("⏪ 已将「\(updated.title)」提前 30 分钟，并同步日历", durationSeconds: 5.0)
                         }
                     }
@@ -165,7 +164,7 @@ struct ScheduleListView: View {
                 Button {
                     Task {
                         if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: 1800, newStartDate: nil) {
-                            _ = await coordinator.reminderOrchestrator.scheduleReminder(for: updated, settings: coordinator.store.settings)
+                            await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
                             coordinator.showToast("⏰ 已将「\(updated.title)」推迟 30 分钟，并同步日历", durationSeconds: 5.0)
                         }
                     }
@@ -251,18 +250,22 @@ private struct ScheduleRowView: View {
 struct ScheduleEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var item: ScheduleItem
-    @State private var durationMinutes: Int
+    @State private var durationText: String
     @State private var useCustomLead: Bool
-    @State private var customLeadMinutes: Int
+    @State private var customLeadText: String
     let onSave: (ScheduleItem) -> Void
 
     init(initialItem: ScheduleItem, onSave: @escaping (ScheduleItem) -> Void) {
         _item = State(initialValue: initialItem)
-        let initDur = max(5, Int(initialItem.endDate.timeIntervalSince(initialItem.startDate) / 60))
-        _durationMinutes = State(initialValue: initDur)
+        let initDur = max(1, Int(initialItem.endDate.timeIntervalSince(initialItem.startDate) / 60))
+        _durationText = State(initialValue: "\(initDur)")
         _useCustomLead = State(initialValue: initialItem.leadMinutesOverride != nil)
-        _customLeadMinutes = State(initialValue: initialItem.leadMinutesOverride ?? 15)
+        _customLeadText = State(initialValue: "\(initialItem.leadMinutesOverride ?? 5)")
         self.onSave = onSave
+    }
+
+    private var parsedDurationMinutes: Int {
+        max(1, Int(durationText.trimmingCharacters(in: .whitespaces)) ?? max(1, Int(item.endDate.timeIntervalSince(item.startDate) / 60)))
     }
 
     var body: some View {
@@ -284,27 +287,29 @@ struct ScheduleEditorSheet: View {
                     DatePicker("开始时间", selection: $item.startDate)
                         .onChange(of: item.startDate) { _, newStart in
                             if item.kind == .timedTask {
-                                item.endDate = newStart.addingTimeInterval(TimeInterval(max(1, durationMinutes) * 60))
+                                item.endDate = newStart.addingTimeInterval(TimeInterval(parsedDurationMinutes * 60))
                             }
                         }
                     if item.kind == .timedTask {
                         HStack {
                             Text("计划时长（分钟）")
                             Spacer()
-                            TextField("30", value: $durationMinutes, format: .number)
+                            TextField("30", text: $durationText)
                                 .keyboardType(.numberPad)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 72)
                                 .textFieldStyle(.roundedBorder)
-                                .onChange(of: durationMinutes) { _, newMins in
-                                    item.endDate = item.startDate.addingTimeInterval(TimeInterval(max(1, newMins) * 60))
+                                .onChange(of: durationText) { _, newVal in
+                                    if let mins = Int(newVal.trimmingCharacters(in: .whitespaces)), mins >= 1 {
+                                        item.endDate = item.startDate.addingTimeInterval(TimeInterval(mins * 60))
+                                    }
                                 }
                         }
                         DatePicker("结束时间", selection: $item.endDate)
                             .onChange(of: item.endDate) { _, newEnd in
                                 let mins = Int(newEnd.timeIntervalSince(item.startDate) / 60)
-                                if mins >= 1 && mins != durationMinutes {
-                                    durationMinutes = mins
+                                if mins >= 1 && "\(mins)" != durationText {
+                                    durationText = "\(mins)"
                                 }
                             }
                     }
@@ -328,7 +333,7 @@ struct ScheduleEditorSheet: View {
                         HStack {
                             Text("提前提醒（分钟）")
                             Spacer()
-                            TextField("15", value: $customLeadMinutes, format: .number)
+                            TextField("5", text: $customLeadText)
                                 .keyboardType(.numberPad)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 72)
@@ -363,13 +368,260 @@ struct ScheduleEditorSheet: View {
                         if item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             item.title = "待办日程"
                         }
-                        item.leadMinutesOverride = useCustomLead ? customLeadMinutes : nil
+                        if item.kind == .timedTask {
+                            item.endDate = item.startDate.addingTimeInterval(TimeInterval(parsedDurationMinutes * 60))
+                        }
+                        if useCustomLead {
+                            let leadVal = max(0, Int(customLeadText.trimmingCharacters(in: .whitespaces)) ?? 0)
+                            item.leadMinutesOverride = leadVal
+                        } else {
+                            item.leadMinutesOverride = nil
+                        }
                         onSave(item)
                         dismiss()
                     }
                 }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// 语音识别智能预填表单：支持单条/多条日程切换核对，可微调时间、时长、重复、闹钟、提前分钟与静音震动后再创建
+struct VoiceScheduleConfirmSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let originalText: String
+    let defaultLeadMinutesProvider: (Date) -> Int
+    let onConfirm: ([ScheduleItem]) -> Void
+
+    @State private var items: [ScheduleItem]
+    @State private var selectedIndex: Int = 0
+    @State private var durationText: String = "30"
+    @State private var useCustomLead: Bool = false
+    @State private var customLeadText: String = "5"
+    @State private var intervalDaysText: String = "2"
+
+    init(
+        draft: PendingVoiceScheduleDraft,
+        defaultLeadMinutesProvider: @escaping (Date) -> Int,
+        onConfirm: @escaping ([ScheduleItem]) -> Void
+    ) {
+        self.originalText = draft.originalText
+        self.defaultLeadMinutesProvider = defaultLeadMinutesProvider
+        self.onConfirm = onConfirm
+        let initialItems = draft.items
+        _items = State(initialValue: initialItems)
+        if let first = initialItems.first {
+            let dur = max(1, Int(first.endDate.timeIntervalSince(first.startDate) / 60))
+            _durationText = State(initialValue: "\(dur)")
+            _useCustomLead = State(initialValue: first.leadMinutesOverride != nil)
+            _customLeadText = State(initialValue: "\(first.leadMinutesOverride ?? defaultLeadMinutesProvider(first.startDate))")
+            _intervalDaysText = State(initialValue: "\(first.recurrenceIntervalDays ?? 2)")
+        }
+    }
+
+    private func syncFieldsFromSelectedItem() {
+        guard items.indices.contains(selectedIndex) else { return }
+        let cur = items[selectedIndex]
+        let dur = max(1, Int(cur.endDate.timeIntervalSince(cur.startDate) / 60))
+        durationText = "\(dur)"
+        useCustomLead = cur.leadMinutesOverride != nil
+        customLeadText = "\(cur.leadMinutesOverride ?? defaultLeadMinutesProvider(cur.startDate))"
+        intervalDaysText = "\(cur.recurrenceIntervalDays ?? 2)"
+    }
+
+    private func commitCurrentItemFields() {
+        guard items.indices.contains(selectedIndex) else { return }
+        if items[selectedIndex].title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            items[selectedIndex].title = "待办日程"
+        }
+        if items[selectedIndex].kind == .timedTask {
+            let mins = max(1, Int(durationText.trimmingCharacters(in: .whitespaces)) ?? items[selectedIndex].plannedDurationMinutes)
+            items[selectedIndex].endDate = items[selectedIndex].startDate.addingTimeInterval(TimeInterval(mins * 60))
+        }
+        if useCustomLead {
+            items[selectedIndex].leadMinutesOverride = max(0, Int(customLeadText.trimmingCharacters(in: .whitespaces)) ?? 0)
+        } else {
+            items[selectedIndex].leadMinutesOverride = nil
+        }
+        if items[selectedIndex].recurrence == .everyNDays {
+            items[selectedIndex].recurrenceIntervalDays = max(2, Int(intervalDaysText.trimmingCharacters(in: .whitespaces)) ?? 2)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("🎙️ 语音原话")
+                            .font(.caption.bold())
+                            .foregroundStyle(RainaTheme.primary)
+                        Text(originalText)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                if items.count > 1 {
+                    Section("共识别出 \(items.count) 条日程（点击切换核对）") {
+                        Picker("选择日程", selection: $selectedIndex) {
+                            ForEach(items.indices, id: \.self) { idx in
+                                Text("第 \(idx + 1) 条：\(items[idx].title)").tag(idx)
+                            }
+                        }
+                        .onChange(of: selectedIndex) { oldIdx, _ in
+                            if items.indices.contains(oldIdx) {
+                                // 切换前保存旧项字段
+                                if items[oldIdx].kind == .timedTask,
+                                   let mins = Int(durationText.trimmingCharacters(in: .whitespaces)), mins >= 1 {
+                                    items[oldIdx].endDate = items[oldIdx].startDate.addingTimeInterval(TimeInterval(mins * 60))
+                                }
+                                items[oldIdx].leadMinutesOverride = useCustomLead ? max(0, Int(customLeadText.trimmingCharacters(in: .whitespaces)) ?? 0) : nil
+                            }
+                            syncFieldsFromSelectedItem()
+                        }
+                    }
+                }
+
+                if items.indices.contains(selectedIndex) {
+                    let binding = $items[selectedIndex]
+
+                    Section("基本信息（已自动识别填充，可随时微调）") {
+                        TextField("日程标题", text: binding.title)
+                        Picker("日程类型", selection: binding.kind) {
+                            ForEach(ScheduleKind.allCases) { k in
+                                Text(k.displayName).tag(k)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Picker("日历分色分类", selection: binding.category) {
+                            ForEach(ScheduleCategory.allCases) { cat in
+                                Text(cat.displayName).tag(cat)
+                            }
+                        }
+
+                        DatePicker("开始时间", selection: binding.startDate)
+                            .onChange(of: items[selectedIndex].startDate) { _, newStart in
+                                if items[selectedIndex].kind == .timedTask {
+                                    let mins = max(1, Int(durationText.trimmingCharacters(in: .whitespaces)) ?? 30)
+                                    items[selectedIndex].endDate = newStart.addingTimeInterval(TimeInterval(mins * 60))
+                                }
+                            }
+
+                        if items[selectedIndex].kind == .timedTask {
+                            HStack {
+                                Text("计划时长（分钟）")
+                                Spacer()
+                                TextField("30", text: $durationText)
+                                    .keyboardType(.numberPad)
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(width: 72)
+                                    .textFieldStyle(.roundedBorder)
+                                    .onChange(of: durationText) { _, newVal in
+                                        if let mins = Int(newVal.trimmingCharacters(in: .whitespaces)), mins >= 1 {
+                                            items[selectedIndex].endDate = items[selectedIndex].startDate.addingTimeInterval(TimeInterval(mins * 60))
+                                        }
+                                    }
+                            }
+                        }
+
+                        Picker("是否重复", selection: binding.recurrence) {
+                            ForEach(RecurrenceRule.allCases) { rule in
+                                Text(rule.displayName).tag(rule)
+                            }
+                        }
+
+                        if items[selectedIndex].recurrence == .everyNDays {
+                            HStack {
+                                Text("每隔几天重复")
+                                Spacer()
+                                TextField("2", text: $intervalDaysText)
+                                    .keyboardType(.numberPad)
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(width: 64)
+                                    .textFieldStyle(.roundedBorder)
+                                Text("天")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    Section("闹钟、震动与提前提醒") {
+                        Picker("提醒方式 / 闹钟", selection: binding.reminderModeOverride) {
+                            Text("跟随全局默认").tag(ReminderMode?.none)
+                            ForEach(ReminderMode.allCases) { mode in
+                                Text(mode.displayName).tag(ReminderMode?.some(mode))
+                            }
+                        }
+
+                        Toggle("自定义提前提醒分钟", isOn: $useCustomLead)
+                        if useCustomLead {
+                            HStack {
+                                Text("提前几分钟提醒（0=准点）")
+                                Spacer()
+                                TextField("5", text: $customLeadText)
+                                    .keyboardType(.numberPad)
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(width: 72)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                        } else {
+                            let defLead = defaultLeadMinutesProvider(items[selectedIndex].startDate)
+                            Text("当前将按全局默认：提前 \(defLead) 分钟提醒")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Picker("声音 / 仅震动", selection: binding.soundOverride) {
+                            Text("跟随全局默认").tag(SoundOption?.none)
+                            ForEach(SoundOption.allCases) { sound in
+                                Text(sound.displayName).tag(SoundOption?.some(sound))
+                            }
+                        }
+                    }
+
+                    if items.count > 1 {
+                        Section {
+                            Button(role: .destructive) {
+                                items.remove(at: selectedIndex)
+                                selectedIndex = min(selectedIndex, max(0, items.count - 1))
+                                syncFieldsFromSelectedItem()
+                            } label: {
+                                Text("🗑️ 删除当前这条草稿")
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("核对并创建日程")
+            .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .fontWeight(.semibold)
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("确认创建") {
+                        commitCurrentItemFields()
+                        let finalItems = items
+                        dismiss()
+                        onConfirm(finalItems)
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(items.isEmpty)
                 }
             }
         }

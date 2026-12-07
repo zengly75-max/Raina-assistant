@@ -157,13 +157,23 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let sound = item.soundOverride ?? settings.selectedSound
         let triggerDate = item.startDate.addingTimeInterval(-TimeInterval(leadMinutes * 60))
 
-        // 仅对“计时任务”安排结束时间主动确认弹窗；“瞬间提醒”点即刻执行直接完成，不二次打扰
+        // 1. 先彻底清理该日程所有旧的待发通知与锁屏未读旧弹窗（含旧开始提醒、连环提醒、旧结束提醒），避免重复轰炸
+        cancelPendingBurstNotifications(for: item.id)
+
+        // 2. 仅对“计时任务”安排结束时间主动确认弹窗；“瞬间提醒”点即刻执行直接完成，不二次打扰
         if item.kind == .timedTask && settings.enableScheduleEndCheck && item.endDate > Date() {
             await scheduleEndCheckNotification(for: item, settings: settings, soundOverride: sound)
         }
 
-        // 默认所有新建/更新的日程全部静默同步苹果日历（桌面日历小组件实时同步，无需再次确认）
+        // 3. 默认所有新建/更新的日程全部静默同步苹果日历（桌面日历小组件实时同步，无需再次确认）
         let syncedCalendarEventId = await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
+
+        // 如果开始时间已经过去（比如任务进行中只修改了结束时长），不再重发过期的开始提醒
+        let now = Date()
+        guard item.startDate > now.addingTimeInterval(-30) else {
+            return syncedCalendarEventId
+        }
+
         let isUrgentAlarm = (item.category == .priority || mode == .alarmTimer)
         let notifCategory = item.kind == .instant ? "RAINA_INSTANT" : "RAINA_TIMED_START"
         let notifTitle = isUrgentAlarm
@@ -171,12 +181,9 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             : (item.kind == .instant ? "⚡ 提醒：\(item.title)" : "⏱️ 准备开始：\(item.title)")
         let notifBody = item.kind == .instant
             ? "长按可直接「即刻完成」或输入分钟推迟。"
-            : (leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，长按可「开始计时」或自定义推迟。" : "时间到啦，长按可「开始计时」或自定义推迟。")
+            : (leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，长按可「按时开始」「开始计时」或自定义推迟。" : "时间到啦，长按可「开始计时」或自定义推迟。")
 
-        let baseTrigger = max(Date().addingTimeInterval(2), triggerDate)
-
-        // 先清理旧的连环提醒，避免重复
-        cancelPendingBurstNotifications(for: item.id)
+        let baseTrigger = max(now.addingTimeInterval(2), triggerDate)
 
         if isUrgentAlarm {
             // 紧急事项/闹钟模式：1 分钟内连环 4 波强响铃/强震动提醒（0s, +12s, +24s, +36s）
@@ -283,7 +290,8 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
         if let eventId = item.appleCalendarEventId,
            let event = eventStore.event(withIdentifier: eventId) {
-            try? eventStore.remove(event, span: .thisEvent, commit: true)
+            let span: EKSpan = item.recurrence == .none ? .thisEvent : .futureEvents
+            try? eventStore.remove(event, span: span, commit: true)
         }
     }
 
@@ -447,8 +455,9 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             event.recurrenceRules = nil
         }
 
+        let span: EKSpan = item.recurrence == .none ? .thisEvent : .futureEvents
         do {
-            try eventStore.save(event, span: .thisEvent, commit: true)
+            try eventStore.save(event, span: span, commit: true)
             return event.eventIdentifier
         } catch {
             return item.appleCalendarEventId

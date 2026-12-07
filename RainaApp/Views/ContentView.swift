@@ -155,7 +155,7 @@ struct ContentView: View {
                                     Task { await coordinator.handleCommand(finalCmd) }
                                 }
                             } label: {
-                                Text("✅ 确认执行")
+                                Text("✨ 识别并填表确认")
                                     .font(.subheadline.bold())
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 9)
@@ -339,6 +339,19 @@ struct ContentView: View {
         }
         .sheet(item: $bindableCoordinator.pendingEndCheckItem) { item in
             ScheduleEndCheckSheet(item: item)
+        }
+        .sheet(item: $bindableCoordinator.pendingVoiceDraft) { draft in
+            VoiceScheduleConfirmSheet(
+                draft: draft,
+                defaultLeadMinutesProvider: { date in
+                    coordinator.store.settings.defaultLeadMinutes(for: date)
+                },
+                onConfirm: { confirmedItems in
+                    Task {
+                        await coordinator.processNewSchedules(confirmedItems)
+                    }
+                }
+            )
         }
         .alert("下班啦，语音说说今天吃了什么？", isPresented: $bindableCoordinator.shouldShowEveningCaloriePrompt) {
             Button("🎙️ 立刻语音记录热量") {
