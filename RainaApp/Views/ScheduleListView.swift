@@ -502,7 +502,7 @@ struct VoiceScheduleConfirmSheet: View {
     @State private var useCustomLead: Bool = false
     @State private var customLeadText: String = "5"
     @State private var intervalDaysText: String = "2"
-    @State private var syncToSystemAlarm: Bool = true
+    @State private var syncToSystemAlarm: Bool = false
 
     init(
         draft: PendingVoiceScheduleDraft,
@@ -776,9 +776,10 @@ private struct TimetableGridView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
             HStack(alignment: .top, spacing: 0) {
-                // 左侧超窄时间轴（<= 0.5cm，仅标注 8点/9点...）
+                // 左侧超窄时间轴（锁死 26pt <= 0.42cm，彻底修复之前 Color.clear 未限宽导致占半屏的 Bug）
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: 46)
+                    Color.clear
+                        .frame(width: timeAxisWidth, height: 46)
                     ForEach(startHour..<endHour, id: \.self) { hour in
                         Text("\(hour)点")
                             .font(.system(size: 8.5, weight: .medium, design: .rounded))
@@ -789,6 +790,7 @@ private struct TimetableGridView: View {
                             .padding(.trailing, 2)
                     }
                 }
+                .frame(width: timeAxisWidth)
 
                 // 右侧横向可滑动课程表列
                 ScrollView(.horizontal, showsIndicators: true) {

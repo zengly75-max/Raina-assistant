@@ -267,7 +267,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v5.0 · 16套高级卡通手账版")
+                        Text("v5.1 · 课程表宽视野修复版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
