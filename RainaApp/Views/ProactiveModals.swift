@@ -160,3 +160,85 @@ struct BathAndBoyfriendReportSheet: View {
         .presentationDetents([.medium, .large])
     }
 }
+
+/// 日程到计划结束时间的主动确认弹窗（已完成 / 自定义推迟完成时间 / 取消计划）
+struct ScheduleEndCheckSheet: View {
+    @Environment(RainaAssistantCoordinator.self) private var coordinator
+    @Environment(\.dismiss) private var dismiss
+    let item: ScheduleItem
+    @State private var extraMinutes = 15
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("📋 「\(item.title)」到计划结束时间啦")
+                        .font(.headline)
+                    Text("这个计划完成了吗？完成会自动在桌面日历打上 ✅，没完成可以灵活推迟或直接取消。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.indigo.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+
+                Button {
+                    Task {
+                        if !item.isCompleted {
+                            await coordinator.toggleScheduleComplete(id: item.id)
+                        }
+                        dismiss()
+                    }
+                } label: {
+                    Text("✅ 完成了！（同步桌面日历加 ✅）")
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+
+                HStack {
+                    Text("没完成，推迟")
+                    TextField("15", value: $extraMinutes, format: .number)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.center)
+                        .frame(width: 60)
+                        .textFieldStyle(.roundedBorder)
+                    Text("分钟")
+                    Spacer()
+                    Button("⏰ 推迟") {
+                        Task {
+                            await coordinator.postponeScheduleEndTime(id: item.id, extraMinutes: max(1, extraMinutes))
+                            dismiss()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding()
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+
+                Button(role: .destructive) {
+                    coordinator.cancelSchedulePlan(id: item.id)
+                    dismiss()
+                } label: {
+                    Text("🗑️ 取消这个计划（从日程和日历移除）")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("计划完成确认")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("稍后") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}

@@ -8,7 +8,9 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     private let eventStore = EKEventStore()
     private let notificationCenter = UNUserNotificationCenter.current()
 
-    /// 点击系统通知后的回调（直接自动打开对应 App 内大弹窗，不用手动找）
+    /// 点击系统通知后的回调（identifier, actionIdentifier）
+    public var onNotificationAction: ((String, String) -> Void)?
+    /// 兼容旧回调
     public var onNotificationTapped: ((String) -> Void)?
 
     public override init() {
@@ -31,7 +33,9 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        if response.actionIdentifier == "ACTION_SNOOZE" {
+        let id = response.notification.request.identifier
+        let actionId = response.actionIdentifier
+        if actionId == "ACTION_SNOOZE" {
             let old = response.notification.request.content
             let content = UNMutableNotificationContent()
             content.title = old.title
@@ -42,8 +46,8 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             let req = UNNotificationRequest(identifier: "snooze-\(UUID().uuidString)", content: content, trigger: trigger)
             center.add(req)
         } else {
-            let id = response.notification.request.identifier
             DispatchQueue.main.async { [weak self] in
+                self?.onNotificationAction?(id, actionId)
                 self?.onNotificationTapped?(id)
             }
         }
@@ -78,13 +82,24 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     private func registerNotificationCategories() {
         let executeAction = UNNotificationAction(identifier: "ACTION_EXECUTE", title: "✅ 即刻执行", options: [.foreground])
         let snoozeAction = UNNotificationAction(identifier: "ACTION_SNOOZE", title: "⏰ 推迟 15 分钟", options: [])
-        let category = UNNotificationCategory(
+        let reminderCategory = UNNotificationCategory(
             identifier: "RAINA_REMINDER",
             actions: [executeAction, snoozeAction],
             intentIdentifiers: [],
             options: []
         )
-        notificationCenter.setNotificationCategories([category])
+
+        let completeAction = UNNotificationAction(identifier: "ACTION_COMPLETE", title: "✅ 已完成", options: [.foreground])
+        let postponeEndAction = UNNotificationAction(identifier: "ACTION_POSTPONE_END", title: "⏰ 没完成，推迟 15 分钟", options: [.foreground])
+        let cancelPlanAction = UNNotificationAction(identifier: "ACTION_CANCEL_PLAN", title: "🗑️ 取消计划", options: [.destructive, .foreground])
+        let endCheckCategory = UNNotificationCategory(
+            identifier: "RAINA_END_CHECK",
+            actions: [completeAction, postponeEndAction, cancelPlanAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        notificationCenter.setNotificationCategories([reminderCategory, endCheckCategory])
     }
 
     public func requestCalendarPermission() async -> Bool {
@@ -104,6 +119,11 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let leadMinutes = item.leadMinutesOverride ?? settings.defaultLeadMinutes(for: item.startDate)
         let sound = item.soundOverride ?? settings.selectedSound
         let triggerDate = item.startDate.addingTimeInterval(-TimeInterval(leadMinutes * 60))
+
+        // 安排结束时间主动确认弹窗（到计划结束时间问：完成了吗？可推迟或取消计划）
+        if settings.enableScheduleEndCheck && item.endDate > Date() {
+            await scheduleEndCheckNotification(for: item, settings: settings, soundOverride: sound)
+        }
 
         switch mode {
         case .appNotification:
@@ -146,10 +166,26 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         }
     }
 
+    /// 安排日程结束时间的主动确认弹窗通知
+    public func scheduleEndCheckNotification(for item: ScheduleItem, settings: AppSettings, soundOverride: SoundOption?) async {
+        let content = UNMutableNotificationContent()
+        content.title = "📋 「\(item.title)」到计划结束时间啦，完成了吗？"
+        content.body = "点开或长按选择：已完成、推迟完成时间，或取消计划。"
+        content.categoryIdentifier = "RAINA_END_CHECK"
+        content.interruptionLevel = .timeSensitive
+        let isMuted = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings, overrideSound: soundOverride)
+        content.sound = isMuted ? nil : .default
+
+        let interval = max(2.0, item.endDate.timeIntervalSinceNow)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+        let request = UNNotificationRequest(identifier: "end-check-\(item.id.uuidString)", content: content, trigger: trigger)
+        try? await notificationCenter.add(request)
+    }
+
     /// 同步完成状态到苹果日历（完成后在日历标题前加 ✅ 便于桌面小组件直观查看，取消完成则还原）
     public func syncCompletionToAppleCalendar(item: ScheduleItem) async {
         if item.isCompleted {
-            let ids = ["schedule-\(item.id.uuidString)", "alarm-\(item.id.uuidString)"]
+            let ids = ["schedule-\(item.id.uuidString)", "alarm-\(item.id.uuidString)", "end-check-\(item.id.uuidString)"]
             notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
         }
         guard let eventId = item.appleCalendarEventId,
@@ -165,7 +201,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     }
 
     public func cancelScheduleReminder(for item: ScheduleItem) {
-        let ids = ["schedule-\(item.id.uuidString)", "alarm-\(item.id.uuidString)"]
+        let ids = ["schedule-\(item.id.uuidString)", "alarm-\(item.id.uuidString)", "end-check-\(item.id.uuidString)"]
         notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
 
         if let eventId = item.appleCalendarEventId,

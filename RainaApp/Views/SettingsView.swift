@@ -93,6 +93,7 @@ struct SettingsView: View {
 
                 Section("主动消息管理（多余推送可关闭）") {
                     Toggle("日程到期提醒", isOn: $store.settings.enableScheduleDueReminder)
+                    Toggle("日程到结束时间主动确认是否完成", isOn: $store.settings.enableScheduleEndCheck)
                     Toggle("起床后 30 分钟内询问用餐计划", isOn: $store.settings.enableWakeupMealAsk)
                     Toggle("中午 12:00 询问早餐与食物", isOn: $store.settings.enableNoonBreakfastAsk)
                     Toggle("8 小时进食时间窗截止提醒", isOn: $store.settings.enableEatingWindowDeadlineReminder)

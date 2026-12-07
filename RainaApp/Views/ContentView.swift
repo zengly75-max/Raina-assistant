@@ -66,6 +66,9 @@ struct ContentView: View {
         .sheet(isPresented: $bindableCoordinator.shouldShowBathReportModal) {
             BathAndBoyfriendReportSheet()
         }
+        .sheet(item: $bindableCoordinator.pendingEndCheckItem) { item in
+            ScheduleEndCheckSheet(item: item)
+        }
         .alert("下班啦，语音说说今天吃了什么？", isPresented: $bindableCoordinator.shouldShowEveningCaloriePrompt) {
             Button("🎙️ 立刻语音记录热量") {
                 showVoiceSheet = true

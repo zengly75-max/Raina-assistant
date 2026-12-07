@@ -16,6 +16,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     // MARK: - 主动消息开关（需求3）
     /// 日程到期提醒
     public var enableScheduleDueReminder: Bool = true
+    /// 日程到结束时间时主动弹窗确认是否完成（可推迟或取消计划）
+    public var enableScheduleEndCheck: Bool = true
     /// 起床后 30 分钟内询问今日计划用餐时间
     public var enableWakeupMealAsk: Bool = true
     /// 中午 12 点询问早餐时间与食物

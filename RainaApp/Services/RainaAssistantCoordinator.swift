@@ -31,6 +31,8 @@ public final class RainaAssistantCoordinator {
     public var shouldShowEveningCaloriePrompt: Bool = false
     /// 是否弹出男友风洗澡晚报弹窗
     public var shouldShowBathReportModal: Bool = false
+    /// 待用户确认是否完成的“到结束时间”日程
+    public var pendingEndCheckItem: ScheduleItem?
     /// 保留兼容字段
     public var shouldShowWakeupMealPrompt: Bool = false
 
@@ -42,8 +44,28 @@ public final class RainaAssistantCoordinator {
         self.reminderOrchestrator = ReminderOrchestrator()
         self.speechRecognizer = OfflineSpeechRecognizer()
 
-        self.reminderOrchestrator.onNotificationTapped = { [weak self] identifier in
+        self.reminderOrchestrator.onNotificationAction = { [weak self] identifier, actionId in
             guard let self else { return }
+            if identifier.hasPrefix("end-check-") {
+                let uuidStr = String(identifier.dropFirst("end-check-".count))
+                guard let uuid = UUID(uuidString: uuidStr),
+                      let item = self.store.schedules.first(where: { $0.id == uuid }) else { return }
+                Task { @MainActor in
+                    switch actionId {
+                    case "ACTION_COMPLETE":
+                        if !item.isCompleted {
+                            await self.toggleScheduleComplete(id: uuid)
+                        }
+                    case "ACTION_POSTPONE_END":
+                        await self.postponeScheduleEndTime(id: uuid, extraMinutes: 15)
+                    case "ACTION_CANCEL_PLAN":
+                        self.cancelSchedulePlan(id: uuid)
+                    default:
+                        self.pendingEndCheckItem = item
+                    }
+                }
+                return
+            }
             if identifier.contains("morning") || identifier.contains("wakeup") {
                 self.shouldShowMorningGreetingModal = true
             } else if identifier.contains("shower") || identifier.contains("23pm") {
@@ -261,6 +283,31 @@ public final class RainaAssistantCoordinator {
                 _ = await reminderOrchestrator.scheduleReminder(for: updated, settings: store.settings)
             }
         }
+    }
+
+    /// 没完成时：自定义推迟完成（结束）时间，同步更新苹果日历并在新结束时间再次确认
+    @MainActor
+    public func postponeScheduleEndTime(id: UUID, extraMinutes: Int) async {
+        guard var item = store.schedules.first(where: { $0.id == id }) else { return }
+        let base = max(Date(), item.endDate)
+        item.endDate = base.addingTimeInterval(TimeInterval(max(1, extraMinutes) * 60))
+        scheduleManager.updateSchedule(item)
+        if let eventId = await reminderOrchestrator.scheduleReminder(for: item, settings: store.settings) {
+            item.appleCalendarEventId = eventId
+            scheduleManager.updateSchedule(item)
+        }
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        assistantFeedback = "⏰ 已将「\(item.title)」的完成时间推迟到 \(fmt.string(from: item.endDate))，届时会再次向你确认。"
+    }
+
+    /// 取消计划：从 Raina 日程和苹果日历中同步移除
+    @MainActor
+    public func cancelSchedulePlan(id: UUID) {
+        guard let item = store.schedules.first(where: { $0.id == id }) else { return }
+        reminderOrchestrator.cancelScheduleReminder(for: item)
+        scheduleManager.deleteSchedule(id: id)
+        assistantFeedback = "🗑️ 已取消计划「\(item.title)」，并同步从日历移除。"
     }
 
     // MARK: - 日程添加与冲突队列（需求1）
