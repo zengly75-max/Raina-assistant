@@ -8,8 +8,8 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     private let eventStore = EKEventStore()
     private let notificationCenter = UNUserNotificationCenter.current()
 
-    /// 点击系统通知后的回调（identifier, actionIdentifier）
-    public var onNotificationAction: ((String, String) -> Void)?
+    /// 点击系统通知后的回调（identifier, actionIdentifier, userInputText）
+    public var onNotificationAction: ((String, String, String?) -> Void)?
     /// 兼容旧回调
     public var onNotificationTapped: ((String) -> Void)?
 
@@ -35,19 +35,22 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     ) {
         let id = response.notification.request.identifier
         let actionId = response.actionIdentifier
-        if actionId == "ACTION_SNOOZE" {
+        let inputText = (response as? UNTextInputNotificationResponse)?.userText?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if actionId == "ACTION_SNOOZE_CUSTOM" && !id.hasPrefix("schedule-") && !id.hasPrefix("alarm-") {
+            let mins = max(1, Int(inputText ?? "") ?? 15)
             let old = response.notification.request.content
             let content = UNMutableNotificationContent()
             content.title = old.title
-            content.body = "（已推迟 15 分钟）\(old.body)"
+            content.body = "（已推迟 \(mins) 分钟）\(old.body)"
             content.sound = .default
-            content.categoryIdentifier = "RAINA_REMINDER"
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 15 * 60, repeats: false)
+            content.categoryIdentifier = old.categoryIdentifier
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(mins * 60), repeats: false)
             let req = UNNotificationRequest(identifier: "snooze-\(UUID().uuidString)", content: content, trigger: trigger)
             center.add(req)
         } else {
             DispatchQueue.main.async { [weak self] in
-                self?.onNotificationAction?(id, actionId)
+                self?.onNotificationAction?(id, actionId, inputText)
                 self?.onNotificationTapped?(id)
             }
         }
@@ -81,10 +84,16 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
     private func registerNotificationCategories() {
         let executeAction = UNNotificationAction(identifier: "ACTION_EXECUTE", title: "✅ 即刻执行", options: [])
-        let snoozeAction = UNNotificationAction(identifier: "ACTION_SNOOZE", title: "⏰ 推迟 15 分钟", options: [])
+        let customSnoozeAction = UNTextInputNotificationAction(
+            identifier: "ACTION_SNOOZE_CUSTOM",
+            title: "⏰ 自定义推迟(输入分钟)",
+            options: [],
+            textInputButtonTitle: "确认推迟",
+            textInputPlaceholder: "输入分钟数，如 10 或 25"
+        )
         let reminderCategory = UNNotificationCategory(
             identifier: "RAINA_REMINDER",
-            actions: [executeAction, snoozeAction],
+            actions: [executeAction, customSnoozeAction],
             intentIdentifiers: [],
             options: []
         )
@@ -92,7 +101,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let instantDoneAction = UNNotificationAction(identifier: "ACTION_INSTANT_DONE", title: "✅ 即刻完成", options: [])
         let instantCategory = UNNotificationCategory(
             identifier: "RAINA_INSTANT",
-            actions: [instantDoneAction, snoozeAction],
+            actions: [instantDoneAction, customSnoozeAction],
             intentIdentifiers: [],
             options: []
         )
@@ -100,17 +109,23 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let timedStartAction = UNNotificationAction(identifier: "ACTION_TIMED_START", title: "▶️ 开始计时", options: [])
         let timedStartCategory = UNNotificationCategory(
             identifier: "RAINA_TIMED_START",
-            actions: [timedStartAction, snoozeAction],
+            actions: [timedStartAction, customSnoozeAction],
             intentIdentifiers: [],
             options: []
         )
 
         let completeAction = UNNotificationAction(identifier: "ACTION_COMPLETE", title: "✅ 已完成", options: [])
-        let postponeEndAction = UNNotificationAction(identifier: "ACTION_POSTPONE_END", title: "⏰ 没完成，推迟 15 分钟", options: [])
+        let postponeEndCustomAction = UNTextInputNotificationAction(
+            identifier: "ACTION_POSTPONE_END_CUSTOM",
+            title: "⏰ 没完成，自定义推迟",
+            options: [],
+            textInputButtonTitle: "推迟完成",
+            textInputPlaceholder: "输入推迟分钟数，如 20"
+        )
         let cancelPlanAction = UNNotificationAction(identifier: "ACTION_CANCEL_PLAN", title: "🗑️ 取消计划", options: [.destructive])
         let endCheckCategory = UNNotificationCategory(
             identifier: "RAINA_END_CHECK",
-            actions: [completeAction, postponeEndAction, cancelPlanAction],
+            actions: [completeAction, postponeEndCustomAction, cancelPlanAction],
             intentIdentifiers: [],
             options: []
         )
@@ -344,15 +359,18 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let granted = await requestCalendarPermission()
         guard granted else { return item.appleCalendarEventId }
 
+        let targetCalendar = calendarForCategory(item.category)
+            ?? eventStore.defaultCalendarForNewEvents
+            ?? eventStore.calendars(for: .event).first(where: { $0.allowsContentModifications })
+        guard let targetCalendar else { return item.appleCalendarEventId }
+
         let event: EKEvent
         if let existingId = item.appleCalendarEventId, let found = eventStore.event(withIdentifier: existingId) {
             event = found
         } else {
             event = EKEvent(eventStore: eventStore)
-            event.calendar = eventStore.defaultCalendarForNewEvents
-                ?? eventStore.calendars(for: .event).first(where: { $0.allowsContentModifications })
         }
-        guard event.calendar != nil else { return item.appleCalendarEventId }
+        event.calendar = targetCalendar
 
         event.title = item.title
         event.startDate = item.startDate
@@ -371,6 +389,37 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             return event.eventIdentifier
         } catch {
             return item.appleCalendarEventId
+        }
+    }
+
+    /// 按分类获取或自动创建不同莫兰迪颜色的苹果专属子日历
+    private func calendarForCategory(_ category: ScheduleCategory) -> EKCalendar? {
+        let title = category.calendarTitle
+        if let existing = eventStore.calendars(for: .event).first(where: { $0.title == title && $0.allowsContentModifications }) {
+            return existing
+        }
+        guard let source = eventStore.defaultCalendarForNewEvents?.source
+                ?? eventStore.sources.first(where: { $0.sourceType == .calDAV || $0.sourceType == .local }) else {
+            return nil
+        }
+        let newCal = EKCalendar(for: .event, eventStore: eventStore)
+        newCal.title = title
+        newCal.source = source
+        switch category {
+        case .work:
+            newCal.cgColor = UIColor(red: 0.431, green: 0.498, blue: 0.569, alpha: 1.0).cgColor // 雾蓝灰
+        case .instant:
+            newCal.cgColor = UIColor(red: 0.420, green: 0.557, blue: 0.471, alpha: 1.0).cgColor // 鼠尾草绿
+        case .life:
+            newCal.cgColor = UIColor(red: 0.776, green: 0.545, blue: 0.467, alpha: 1.0).cgColor // 暖陶土
+        case .priority:
+            newCal.cgColor = UIColor(red: 0.760, green: 0.420, blue: 0.420, alpha: 1.0).cgColor // 莫兰迪玫瑰砖红
+        }
+        do {
+            try eventStore.saveCalendar(newCal, commit: true)
+            return newCal
+        } catch {
+            return nil
         }
     }
 

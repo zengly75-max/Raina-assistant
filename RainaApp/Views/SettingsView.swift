@@ -156,7 +156,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v2.7 · 莫兰迪知性版")
+                        Text("v2.8 · 莫兰迪知性版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {

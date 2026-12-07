@@ -92,6 +92,34 @@ public enum ScheduleKind: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 }
 
+/// 日程分类（同步到苹果日历时自动匹配不同莫兰迪颜色的子日历）
+public enum ScheduleCategory: String, Codable, CaseIterable, Identifiable, Sendable {
+    case work = "work"
+    case instant = "instant"
+    case life = "life"
+    case priority = "priority"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .work: return "💼 工作/学习"
+        case .instant: return "⚡ 瞬间提醒"
+        case .life: return "🌿 生活/运动"
+        case .priority: return "🌟 重要优先"
+        }
+    }
+
+    public var calendarTitle: String {
+        switch self {
+        case .work: return "Raina · 工作学习"
+        case .instant: return "Raina · 瞬间提醒"
+        case .life: return "Raina · 生活运动"
+        case .priority: return "Raina · 重要优先"
+        }
+    }
+}
+
 /// 日程实体（全离线本地保存）
 public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
@@ -99,6 +127,7 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
     public var startDate: Date
     public var endDate: Date
     public var kind: ScheduleKind
+    public var category: ScheduleCategory
     public var recurrence: RecurrenceRule
     public var notes: String
     public var isCompleted: Bool
@@ -127,6 +156,7 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         startDate: Date,
         endDate: Date? = nil,
         kind: ScheduleKind = .timedTask,
+        category: ScheduleCategory? = nil,
         recurrence: RecurrenceRule = .none,
         notes: String = "",
         isCompleted: Bool = false,
@@ -145,6 +175,7 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         self.startDate = startDate
         self.endDate = endDate ?? startDate.addingTimeInterval(kind == .instant ? 300 : 1800)
         self.kind = kind
+        self.category = category ?? (kind == .instant ? .instant : .life)
         self.recurrence = recurrence
         self.notes = notes
         self.isCompleted = isCompleted
@@ -171,7 +202,7 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, startDate, endDate, kind, recurrence, notes, isCompleted
+        case id, title, startDate, endDate, kind, category, recurrence, notes, isCompleted
         case actualStartTime, actualEndTime
         case reminderModeOverride, leadMinutesOverride, soundOverride
         case appleCalendarEventId, allowOverlapConfirmed, createdAt, updatedAt
@@ -183,7 +214,9 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         title = try c.decode(String.self, forKey: .title)
         startDate = try c.decode(Date.self, forKey: .startDate)
         endDate = try c.decode(Date.self, forKey: .endDate)
-        kind = try c.decodeIfPresent(ScheduleKind.self, forKey: .kind) ?? .timedTask
+        let decodedKind = try c.decodeIfPresent(ScheduleKind.self, forKey: .kind) ?? .timedTask
+        kind = decodedKind
+        category = try c.decodeIfPresent(ScheduleCategory.self, forKey: .category) ?? (decodedKind == .instant ? .instant : .life)
         recurrence = try c.decodeIfPresent(RecurrenceRule.self, forKey: .recurrence) ?? .none
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         isCompleted = try c.decodeIfPresent(Bool.self, forKey: .isCompleted) ?? false

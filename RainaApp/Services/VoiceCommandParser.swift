@@ -122,11 +122,13 @@ public enum VoiceCommandParser {
             let fallbackStart = referenceDate.addingTimeInterval(30 * 60)
             let title = ChineseTimeParser.cleanScheduleTitle(from: text, matchedTimeStrings: [])
             let (kind, durationSecs) = inferKindAndDuration(from: text, title: title, defaultMinutes: defaultDurationMinutes)
+            let category = inferCategory(from: text, title: title, kind: kind)
             let fallbackItem = ScheduleItem(
                 title: title,
                 startDate: fallbackStart,
                 endDate: fallbackStart.addingTimeInterval(durationSecs),
                 kind: kind,
+                category: category,
                 notes: "（未指定具体时间，已默认安排在30分钟后）"
             )
             return .createSchedules([fallbackItem])
@@ -179,11 +181,13 @@ public enum VoiceCommandParser {
             let recurrence = ChineseTimeParser.parseRecurrenceRule(from: segment)
             let title = ChineseTimeParser.cleanScheduleTitle(from: segment, matchedTimeStrings: parsedTime.matchedSubstrings)
             let (kind, durationSecs) = inferKindAndDuration(from: segment, title: title, defaultMinutes: defaultDurationMinutes)
+            let category = inferCategory(from: segment, title: title, kind: kind)
             let item = ScheduleItem(
                 title: title,
                 startDate: parsedTime.date,
                 endDate: parsedTime.date.addingTimeInterval(durationSecs),
                 kind: kind,
+                category: category,
                 recurrence: recurrence,
                 leadMinutesOverride: parsedTime.isRelativeCountdown ? 0 : nil
             )
@@ -231,6 +235,22 @@ public enum VoiceCommandParser {
         }
 
         return (.timedTask, TimeInterval(max(5, defaultMinutes) * 60))
+    }
+
+    /// 智能识别日程分类（用于苹果日历自动分色）
+    public static func inferCategory(from rawSegment: String, title: String, kind: ScheduleKind) -> ScheduleCategory {
+        let combined = "\(rawSegment) \(title)"
+        if combined.contains("重要") || combined.contains("紧急") || combined.contains("截止") || combined.contains("答辩") || combined.contains("面试") {
+            return .priority
+        }
+        if kind == .instant {
+            return .instant
+        }
+        let workKeywords = ["开会", "会议", "方案", "报告", "PPT", "ppt", "代码", "开发", "客户", "复盘", "学习", "复习", "上课", "工作", "汇报", "项目", "邮件"]
+        if workKeywords.contains(where: { combined.contains($0) }) {
+            return .work
+        }
+        return .life
     }
 
     // MARK: - 饮食意图解析（需求5）

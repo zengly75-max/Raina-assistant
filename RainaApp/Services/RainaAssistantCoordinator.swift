@@ -46,7 +46,7 @@ public final class RainaAssistantCoordinator {
         self.reminderOrchestrator = ReminderOrchestrator()
         self.speechRecognizer = OfflineSpeechRecognizer()
 
-        self.reminderOrchestrator.onNotificationAction = { [weak self] identifier, actionId in
+        self.reminderOrchestrator.onNotificationAction = { [weak self] identifier, actionId, userInputText in
             guard let self else { return }
             if identifier.hasPrefix("schedule-") || identifier.hasPrefix("alarm-") {
                 let prefix = identifier.hasPrefix("schedule-") ? "schedule-" : "alarm-"
@@ -61,6 +61,11 @@ public final class RainaAssistantCoordinator {
                         }
                     case "ACTION_TIMED_START":
                         self.startTimedTask(id: uuid)
+                    case "ACTION_SNOOZE_CUSTOM":
+                        let mins = max(1, Int(userInputText ?? "") ?? 15)
+                        if let updated = self.scheduleManager.postponeSchedule(id: uuid, delaySeconds: TimeInterval(mins * 60), newStartDate: nil) {
+                            _ = await self.reminderOrchestrator.scheduleReminder(for: updated, settings: self.store.settings)
+                        }
                     case "ACTION_EXECUTE":
                         if item.kind == .instant {
                             if !item.isCompleted { await self.toggleScheduleComplete(id: uuid) }
@@ -68,7 +73,6 @@ public final class RainaAssistantCoordinator {
                             self.startTimedTask(id: uuid)
                         }
                     default:
-                        // 点击通知直接弹出对应操作大窗（瞬间行为：即刻完成/推迟；计时任务：开始计时/推迟）
                         self.pendingStartActionItem = item
                     }
                 }
@@ -84,8 +88,9 @@ public final class RainaAssistantCoordinator {
                         if !item.isCompleted {
                             await self.toggleScheduleComplete(id: uuid)
                         }
-                    case "ACTION_POSTPONE_END":
-                        await self.postponeScheduleEndTime(id: uuid, extraMinutes: 15)
+                    case "ACTION_POSTPONE_END_CUSTOM":
+                        let mins = max(1, Int(userInputText ?? "") ?? 15)
+                        await self.postponeScheduleEndTime(id: uuid, extraMinutes: mins)
                     case "ACTION_CANCEL_PLAN":
                         self.cancelSchedulePlan(id: uuid)
                     default:
