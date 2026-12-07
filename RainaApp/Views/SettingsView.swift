@@ -173,7 +173,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v3.0 · 莫兰迪知性版")
+                        Text("v3.1 · 莫兰迪知性版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
@@ -200,7 +200,7 @@ struct SettingsView: View {
             }
             .onChange(of: store.settings) { _, _ in
                 store.saveSettings()
-                coordinator.showToast("✅ 设置已保存生效", durationSeconds: 2.0)
+                coordinator.showToast("✅ 设置已保存生效", durationSeconds: 20.0)
                 Task { await coordinator.refreshDailyProactiveSchedules() }
             }
             .confirmationDialog("确认清空全部本地日程、饮食、睡眠和设置？此操作不可恢复。", isPresented: $showWipeConfirm, titleVisibility: .visible) {

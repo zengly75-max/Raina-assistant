@@ -29,7 +29,7 @@ public final class RainaAssistantCoordinator {
             if assistantFeedback != oldValue && !assistantFeedback.isEmpty {
                 let msg = assistantFeedback
                 Task { @MainActor [weak self] in
-                    self?.showToast(msg, durationSeconds: 6.0)
+                    self?.showToast(msg, durationSeconds: 20.0)
                 }
             }
         }
@@ -39,7 +39,7 @@ public final class RainaAssistantCoordinator {
     private var toastHideTask: Task<Void, Never>?
 
     @MainActor
-    public func showToast(_ message: String, durationSeconds: Double = 6.0) {
+    public func showToast(_ message: String, durationSeconds: Double = 20.0) {
         toastMessage = message
         SoundAndHapticManager.shared.triggerLightHaptic()
         toastHideTask?.cancel()

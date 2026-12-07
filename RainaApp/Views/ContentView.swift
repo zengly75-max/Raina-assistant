@@ -253,7 +253,7 @@ struct ContentView: View {
             .zIndex(20)
             }
 
-            // 全局顶部灵动反馈横幅（每次语音执行、设置保存、日程变更均有清晰即时确认）
+            // 全局顶部灵动反馈横幅（默认停留 20 秒，支持上划关闭或点 × 关闭）
             if let toast = coordinator.toastMessage {
                 VStack {
                     HStack(spacing: 8) {
@@ -262,9 +262,17 @@ struct ContentView: View {
                         Text(toast)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
-                            .lineLimit(3)
+                            .lineLimit(4)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 4)
+                        Button {
+                            coordinator.toastMessage = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption.bold())
+                                .foregroundStyle(.secondary)
+                                .padding(6)
+                        }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -276,9 +284,14 @@ struct ContentView: View {
                     .shadow(color: .black.opacity(0.14), radius: 12, x: 0, y: 4)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                    .onTapGesture {
-                        coordinator.toastMessage = nil
-                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 10)
+                            .onEnded { value in
+                                if value.translation.height < -15 {
+                                    coordinator.toastMessage = nil
+                                }
+                            }
+                    )
                     Spacer()
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
