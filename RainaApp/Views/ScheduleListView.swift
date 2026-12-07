@@ -197,12 +197,20 @@ private struct ScheduleRowView: View {
                         .strikethrough(item.isCompleted)
                     Text(item.kind == .instant ? "⚡" : "⏱️")
                         .font(.caption)
-                    if item.recurrence != .none {
-                        Text(item.recurrence.displayName)
+                    if let recText = item.recurrenceBadgeText {
+                        Text(recText)
                             .font(.caption2)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(.indigo.opacity(0.15), in: Capsule())
+                            .background(RainaTheme.primary.opacity(0.15), in: Capsule())
+                    }
+                    if item.delayCount > 0 {
+                        Text("延迟\(item.delayCount)次")
+                            .font(.caption2)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.15), in: Capsule())
+                            .foregroundStyle(.orange)
                     }
                 }
                 if let actualMins = item.actualDurationMinutes {
@@ -216,8 +224,8 @@ private struct ScheduleRowView: View {
                 }
 
                 let effectiveMode = item.reminderModeOverride ?? coordinator.store.settings.defaultReminderMode
-                let effectiveLead = item.leadMinutesOverride ?? coordinator.store.settings.defaultLeadMinutes(for: item.startDate)
-                Text("\(effectiveMode.displayName) · 提前 \(effectiveLead) 分钟")
+                let effectiveLead = item.leadMinutesOverride ?? coordinator.store.settings.defaultLeadMinutes(for: item.startDate, category: item.category)
+                Text("\(effectiveMode.displayName) · \(effectiveLead == 0 ? "准点提醒" : "提前 \(effectiveLead) 分钟")")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -368,10 +376,10 @@ struct ScheduleEditorSheet: View {
                     }
                 }
 
-                // 历史完成时间与实际耗时修正（已完成或已开始过的日程随时可改）
-                if item.isCompleted || item.actualStartTime != nil || item.actualEndTime != nil {
-                    Section("历史实际耗时修正") {
-                        Toggle("已完成", isOn: $item.isCompleted)
+                // 实际起始/完成时间与耗时修正（支持已完成、进行中、或待处理项直接标完成并填耗时）
+                if item.isCompleted || item.actualStartTime != nil || item.actualEndTime != nil || item.isRolledOverPending {
+                    Section("实际起始与完成时间（耗时修正）") {
+                        Toggle("标记为已完成", isOn: $item.isCompleted)
                         DatePicker("实际开始时间", selection: $editActualStart, displayedComponents: [.date, .hourAndMinute])
                         DatePicker("实际完成时间", selection: $editActualEnd, displayedComponents: [.date, .hourAndMinute])
                         let realMins = max(1, Int(editActualEnd.timeIntervalSince(editActualStart) / 60))
@@ -409,9 +417,12 @@ struct ScheduleEditorSheet: View {
                         } else {
                             item.leadMinutesOverride = nil
                         }
-                        if item.isCompleted || item.actualStartTime != nil || item.actualEndTime != nil {
+                        if item.isCompleted || item.actualStartTime != nil || item.actualEndTime != nil || item.isRolledOverPending {
                             item.actualStartTime = editActualStart
                             item.actualEndTime = item.isCompleted ? max(editActualStart, editActualEnd) : nil
+                            if item.isCompleted {
+                                item.isRolledOverPending = false
+                            }
                         }
                         onSave(item)
                         dismiss()
@@ -614,8 +625,11 @@ struct VoiceScheduleConfirmSheet: View {
                                     .textFieldStyle(.roundedBorder)
                             }
                         } else {
-                            let defLead = defaultLeadMinutesProvider(items[selectedIndex].startDate)
-                            Text("当前将按全局默认：提前 \(defLead) 分钟提醒")
+                            let defLead = coordinator.store.settings.defaultLeadMinutes(
+                                for: items[selectedIndex].startDate,
+                                category: items[selectedIndex].category
+                            )
+                            Text(defLead == 0 ? "当前默认：0 分钟（准点开始提醒）" : "当前将按默认：提前 \(defLead) 分钟提醒")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

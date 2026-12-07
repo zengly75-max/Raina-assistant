@@ -6,19 +6,23 @@ struct TodayDashboardView: View {
     @State private var workOffTime = Date()
     @State private var showWorkOffPicker = false
     @State private var editingScheduleItem: ScheduleItem?
+    @State private var swipedOverdueItemId: UUID?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    // 离线隐私状态条
+                    // 离线隐私状态条 + 每日莫兰迪主题色名
                     HStack(spacing: 8) {
                         Image(systemName: "lock.shield.fill")
-                            .foregroundStyle(.green)
-                        Text("全离线隐私模式 · 数据仅存于本机")
+                            .foregroundStyle(RainaTheme.sageGreen)
+                        Text("全离线隐私")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
+                        Text("🎨 今日：\(RainaTheme.todayPalette.name)")
+                            .font(.caption)
+                            .foregroundStyle(RainaTheme.primary)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -196,43 +200,78 @@ struct TodayDashboardView: View {
                     .padding(.vertical, 8)
             } else {
                 ForEach(items) { item in
+                    let now = Date()
+                    let isPendingRollover = item.isRolledOverPending && !item.isCompleted
+                    let overdueMins = item.overdueMinutes(at: now)
+                    let isOverdueNotStarted = !item.isCompleted && item.actualStartTime == nil && (overdueMins != nil) && !isPendingRollover
+                    let isInProgress = !item.isCompleted && item.actualStartTime != nil
+                    let isNotStartedOnTime = !item.isCompleted && item.actualStartTime == nil && !isPendingRollover && !isOverdueNotStarted
+                    let overtimeMins = item.overtimeMinutes(at: now)
+
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Button {
                                 Task { await coordinator.toggleScheduleComplete(id: item.id) }
                             } label: {
                                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(item.isCompleted ? .green : .secondary)
+                                    .foregroundStyle(item.isCompleted ? RainaTheme.sageGreen : .secondary)
                             }
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 5) {
                                     Text(item.title)
                                         .strikethrough(item.isCompleted)
                                         .font(.subheadline.weight(.medium))
-                                    Text(item.kind == .instant ? "⚡ 瞬间" : "⏱️ 计时")
-                                        .font(.caption2)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background((item.kind == .instant ? RainaTheme.sageGreen : RainaTheme.primary).opacity(0.15), in: Capsule())
+                                    if let recText = item.recurrenceBadgeText {
+                                        Text("🔁 \(recText)")
+                                            .font(.caption2)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(RainaTheme.primary.opacity(0.14), in: Capsule())
+                                            .foregroundStyle(RainaTheme.primary)
+                                    }
+                                    if item.delayCount > 0 {
+                                        Text("已延迟\(item.delayCount)次")
+                                            .font(.caption2)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Color.orange.opacity(0.16), in: Capsule())
+                                            .foregroundStyle(.orange)
+                                    }
                                 }
+
                                 if item.isCompleted {
                                     if item.kind == .timedTask, let actualMins = item.actualDurationMinutes {
-                                        Text("✅ 已完成 · 实耗 \(actualMins)m（计划 \(item.plannedDurationMinutes)m）· 点此可改耗时")
+                                        let overText = overtimeMins.map { " · 超时\($0)m" } ?? ""
+                                        Text("✅ 已完成 · 实耗 \(actualMins)m（计划 \(item.plannedDurationMinutes)m）\(overText) · 点击修正耗时")
                                             .font(.caption)
-                                            .foregroundStyle(RainaTheme.sageGreen)
+                                            .foregroundStyle(overtimeMins != nil ? RainaTheme.warmAccent : RainaTheme.sageGreen)
                                     } else {
-                                        Text("✅ 已完成 · 点此可修改记录")
+                                        Text("✅ 已完成 · 点击修正记录")
                                             .font(.caption)
                                             .foregroundStyle(RainaTheme.sageGreen)
                                     }
+                                } else if isPendingRollover {
+                                    Text("📌 昨日逾期 · 待处理（已平移至今日 00:00）")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.red)
+                                } else if let overStart = overdueMins, isOverdueNotStarted {
+                                    Text("⏰ 已逾期 \(overStart) 分钟未开始（原定 \(formatTime(item.startDate))）· 右划可延后/取消")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.red)
+                                } else if let startedAt = item.actualStartTime {
+                                    if let overEnd = overtimeMins {
+                                        Text("⚠️ 进行中 · 已超时 \(overEnd) 分钟（\(formatTime(startedAt)) 开始）")
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(.red)
+                                    } else {
+                                        Text("▶️ 进行中（\(formatTime(startedAt)) 开始）· 计划 \(item.plannedDurationMinutes)m")
+                                            .font(.caption)
+                                            .foregroundStyle(RainaTheme.warmAccent)
+                                    }
                                 } else if item.kind == .instant {
-                                    Text("提醒时间 \(formatTime(item.startDate))")
+                                    Text("⚡ 提醒时间 \(formatTime(item.startDate))")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                } else if let startedAt = item.actualStartTime {
-                                    Text("进行中（\(formatTime(startedAt)) 开始）· 计划 \(item.plannedDurationMinutes)m")
-                                        .font(.caption)
-                                        .foregroundStyle(RainaTheme.warmAccent)
                                 } else {
                                     Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))（计划 \(item.plannedDurationMinutes)m）")
                                         .font(.caption)
@@ -244,21 +283,30 @@ struct TodayDashboardView: View {
                                 editingScheduleItem = item
                             }
                             Spacer()
-                            if !item.isCompleted && item.kind == .timedTask && item.actualStartTime == nil {
+
+                            if isNotStartedOnTime && item.kind == .timedTask {
                                 Button("▶️ 开始") {
                                     coordinator.startTimedTask(id: item.id)
                                 }
                                 .font(.caption2.bold())
                                 .buttonStyle(.bordered)
                                 .tint(RainaTheme.primary)
-                            } else if !item.isCompleted && item.kind == .instant {
+                            } else if isNotStartedOnTime && item.kind == .instant {
                                 Button("即刻完成") {
                                     Task { await coordinator.toggleScheduleComplete(id: item.id) }
                                 }
                                 .font(.caption2.bold())
                                 .buttonStyle(.bordered)
                                 .tint(RainaTheme.sageGreen)
+                            } else if isInProgress {
+                                Button("完成") {
+                                    editingScheduleItem = item
+                                }
+                                .font(.caption2.bold())
+                                .buttonStyle(.bordered)
+                                .tint(RainaTheme.sageGreen)
                             }
+
                             if !item.isCompleted && !coordinator.scheduleManager.detectConflicts(for: item, excludingId: item.id).isEmpty {
                                 Text("并行")
                                     .font(.caption2)
@@ -269,8 +317,8 @@ struct TodayDashboardView: View {
                             }
                         }
 
-                        // 今日未完成日程快捷操作栏：提前 / 延后 / 取消（同步苹果日历）
-                        if !item.isCompleted {
+                        // 状态 1：未开始（未逾期）→ 仅未开始日程允许提前 / 延后 / 取消
+                        if isNotStartedOnTime {
                             HStack(spacing: 8) {
                                 Menu {
                                     Button("提前 15 分钟") { shiftTodaySchedule(item, seconds: -900, label: "提前 15 分钟") }
@@ -329,8 +377,92 @@ struct TodayDashboardView: View {
                             }
                             .padding(.leading, 26)
                         }
+                        // 状态 2：昨日 0 点平移待处理 或 今日逾期未开始 → 仅提供延后 / 取消 / 补录完成（支持右划展开强调）
+                        else if isPendingRollover || isOverdueNotStarted {
+                            HStack(spacing: 8) {
+                                Menu {
+                                    Button("延后到 30 分钟后") { postponeToNowPlus(item, minutes: 30) }
+                                    Button("延后到 1 小时后") { postponeToNowPlus(item, minutes: 60) }
+                                    Button("延后到 2 小时后") { postponeToNowPlus(item, minutes: 120) }
+                                    Button("延后到明天此时") { shiftTodaySchedule(item, seconds: 86400, label: "延后到明天") }
+                                } label: {
+                                    Label("延后", systemImage: "forward.fill")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(RainaTheme.warmAccent.opacity(swipedOverdueItemId == item.id ? 0.30 : 0.16), in: Capsule())
+                                        .foregroundStyle(RainaTheme.warmAccent)
+                                }
+
+                                Button(role: .destructive) {
+                                    coordinator.cancelSchedulePlan(id: item.id)
+                                } label: {
+                                    Label("取消", systemImage: "trash")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Color.red.opacity(swipedOverdueItemId == item.id ? 0.25 : 0.12), in: Capsule())
+                                        .foregroundStyle(.red)
+                                }
+
+                                Button {
+                                    var copy = item
+                                    copy.isCompleted = true
+                                    editingScheduleItem = copy
+                                } label: {
+                                    Label("已完成(填耗时)", systemImage: "checkmark.circle")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 5)
+                                        .background(RainaTheme.sageGreen.opacity(0.16), in: Capsule())
+                                        .foregroundStyle(RainaTheme.sageGreen)
+                                }
+
+                                Spacer()
+                            }
+                            .padding(.leading, 26)
+                        }
+                        // 状态 3：进行中且已超时 → 提示修正耗时
+                        else if isInProgress && overtimeMins != nil {
+                            HStack(spacing: 8) {
+                                Button {
+                                    editingScheduleItem = item
+                                } label: {
+                                    Label("✏️ 修正起始/完成时间", systemImage: "pencil")
+                                        .font(.caption2.weight(.medium))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(RainaTheme.warmAccent.opacity(0.15), in: Capsule())
+                                        .foregroundStyle(RainaTheme.warmAccent)
+                                }
+                                Spacer()
+                            }
+                            .padding(.leading, 26)
+                        }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, swipedOverdueItemId == item.id ? 6 : 0)
+                    .background(
+                        (isPendingRollover || isOverdueNotStarted) && swipedOverdueItemId == item.id
+                            ? Color.red.opacity(0.06)
+                            : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 10)
+                    )
+                    .gesture(
+                        DragGesture(minimumDistance: 24)
+                            .onEnded { val in
+                                if (isPendingRollover || isOverdueNotStarted) && val.translation.width > 40 {
+                                    withAnimation(.spring(response: 0.25)) {
+                                        swipedOverdueItemId = item.id
+                                    }
+                                    SoundAndHapticManager.shared.triggerLightHaptic()
+                                } else if val.translation.width < -30 && swipedOverdueItemId == item.id {
+                                    withAnimation(.spring(response: 0.25)) {
+                                        swipedOverdueItemId = nil
+                                    }
+                                }
+                            }
+                    )
                 }
             }
         }
@@ -365,11 +497,24 @@ struct TodayDashboardView: View {
         .background(RainaTheme.sand.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
     }
 
+    private func postponeToNowPlus(_ item: ScheduleItem, minutes: Int) {
+        let newStart = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        Task {
+            if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: nil, newStartDate: newStart) {
+                swipedOverdueItemId = nil
+                await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
+                coordinator.showToast("⏰ 已将「\(updated.title)」延后至 \(formatTime(updated.startDate))（累计延迟 \(updated.delayCount) 次）", durationSeconds: 5.0)
+            }
+        }
+    }
+
     private func shiftTodaySchedule(_ item: ScheduleItem, seconds: TimeInterval, label: String) {
         Task {
             if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: seconds, newStartDate: nil) {
+                swipedOverdueItemId = nil
                 await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
-                coordinator.showToast("✅ 已将「\(updated.title)」\(label)，并同步苹果日历", durationSeconds: 5.0)
+                let delayTip = updated.delayCount > 0 ? "（已延迟 \(updated.delayCount) 次）" : ""
+                coordinator.showToast("✅ 已将「\(updated.title)」\(label)\(delayTip)，并同步苹果日历", durationSeconds: 5.0)
             }
         }
     }

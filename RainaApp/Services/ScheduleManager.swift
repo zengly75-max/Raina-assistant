@@ -129,10 +129,11 @@ public final class ScheduleManager {
         return active.min { abs($0.startDate.timeIntervalSince(now)) < abs($1.startDate.timeIntervalSince(now)) }
     }
 
-    /// 推迟指定日程
+    /// 推迟/提前指定日程（向后延迟时自动累计 delayCount 并保留初次计划时间）
     public func postponeSchedule(id: UUID, delaySeconds: TimeInterval?, newStartDate: Date?) -> ScheduleItem? {
         guard let index = store.schedules.firstIndex(where: { $0.id == id }) else { return nil }
         var item = store.schedules[index]
+        let oldStart = item.startDate
         let duration = item.endDate.timeIntervalSince(item.startDate)
         if let newStartDate {
             item.startDate = newStartDate
@@ -144,11 +145,62 @@ public final class ScheduleManager {
             item.startDate = item.startDate.addingTimeInterval(1800)
             item.endDate = item.endDate.addingTimeInterval(1800)
         }
+        if item.startDate > oldStart {
+            if item.initialPlannedStartDate == nil {
+                item.initialPlannedStartDate = oldStart
+            }
+            item.delayCount += 1
+        }
+        item.isRolledOverPending = false
         item.updatedAt = Date()
         store.schedules[index] = item
         store.schedules.sort { $0.startDate < $1.startDate }
         store.saveSchedules()
         return item
+    }
+
+    /// 读取同类历史已完成任务的平均用时（分钟），用于后续同类新任务的默认建议时长
+    public func averageDurationMinutes(forTitle title: String) -> Int? {
+        let cleanTarget = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanTarget.count >= 2 else { return nil }
+        let completedTimed = store.schedules.filter { item in
+            guard item.isCompleted && item.kind == .timedTask else { return false }
+            let t = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t == cleanTarget || t.contains(cleanTarget) || cleanTarget.contains(t)
+        }
+        let durations = completedTimed.compactMap { $0.actualDurationMinutes ?? $0.plannedDurationMinutes }.filter { $0 >= 1 }
+        guard !durations.isEmpty else { return nil }
+        let avg = Double(durations.reduce(0, +)) / Double(durations.count)
+        return max(1, Int(avg.rounded()))
+    }
+
+    /// 每天 0 点后：将昨日及之前逾期未完成（未开始或未结束）的单次日程自动平移到今日 00:00 并标记为待处理
+    @discardableResult
+    public func rolloverOverduePastSchedulesToTodayMidnight(referenceDate: Date = Date()) -> Int {
+        let todayStart = calendar.startOfDay(for: referenceDate)
+        var movedCount = 0
+        for idx in store.schedules.indices {
+            let item = store.schedules[idx]
+            guard !item.isCompleted,
+                  item.recurrence == .none,
+                  item.startDate < todayStart else {
+                continue
+            }
+            let dur = max(300, item.endDate.timeIntervalSince(item.startDate))
+            if store.schedules[idx].initialPlannedStartDate == nil {
+                store.schedules[idx].initialPlannedStartDate = item.startDate
+            }
+            store.schedules[idx].startDate = todayStart
+            store.schedules[idx].endDate = todayStart.addingTimeInterval(dur)
+            store.schedules[idx].isRolledOverPending = true
+            store.schedules[idx].updatedAt = referenceDate
+            movedCount += 1
+        }
+        if movedCount > 0 {
+            store.schedules.sort { $0.startDate < $1.startDate }
+            store.saveSchedules()
+        }
+        return movedCount
     }
 
     /// 查询某一天的日程（自动展开重复日程）

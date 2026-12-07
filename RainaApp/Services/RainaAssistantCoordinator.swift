@@ -158,6 +158,10 @@ public final class RainaAssistantCoordinator {
     public func onAppAppear() async {
         _ = await reminderOrchestrator.requestNotificationPermission()
         _ = await reminderOrchestrator.requestCalendarPermission()
+        let rolledCount = scheduleManager.rolloverOverduePastSchedulesToTodayMidnight()
+        if rolledCount > 0 {
+            showToast("📌 昨日有 \(rolledCount) 项未完成日程已自动平移到今日 00:00 待处理", durationSeconds: 6.0)
+        }
         await syncHealthSleepData()
         await refreshDailyProactiveSchedules()
         checkAutoPresentMorningOrEveningModal()
@@ -252,8 +256,20 @@ public final class RainaAssistantCoordinator {
         let intent = VoiceCommandParser.parse(text, defaultDurationMinutes: store.settings.defaultDurationMinutes)
         switch intent {
         case .createSchedules(let items):
+            // 读取同类历史任务的平均用时，自动作为本次新任务的默认建议时长
+            let enrichedItems: [ScheduleItem] = items.map { rawItem in
+                var item = rawItem
+                if item.kind == .timedTask,
+                   let avgMins = scheduleManager.averageDurationMinutes(forTitle: item.title),
+                   ChineseTimeParser.parseDurationSeconds(from: text) == nil {
+                    item.endDate = item.startDate.addingTimeInterval(TimeInterval(avgMins * 60))
+                    let hint = "已按历史平均用时 \(avgMins) 分钟自动建议"
+                    item.notes = item.notes.isEmpty ? hint : "\(item.notes) · \(hint)"
+                }
+                return item
+            }
             // 弹出语音智能填单确认表单，让用户核对/微调标题、时间、时长、重复、闹钟、静音震动与提前分钟后再正式创建
-            pendingVoiceDraft = PendingVoiceScheduleDraft(originalText: text, items: items)
+            pendingVoiceDraft = PendingVoiceScheduleDraft(originalText: text, items: enrichedItems)
 
         case .viewSchedules(let targetDay):
             let day = targetDay ?? Date()
@@ -408,7 +424,7 @@ public final class RainaAssistantCoordinator {
         guard var updated = scheduleManager.postponeSchedule(id: id, delaySeconds: TimeInterval(mins * 60), newStartDate: nil) else { return }
 
         // 如果推迟后减去默认提前分钟，新提醒时间仍落在原计划时间附近或已经过去，则本次改为准点提醒，避免原计划时间重复弹窗
-        let currentLead = updated.leadMinutesOverride ?? store.settings.defaultLeadMinutes(for: updated.startDate)
+        let currentLead = updated.leadMinutesOverride ?? store.settings.defaultLeadMinutes(for: updated.startDate, category: updated.category)
         let candidateTrigger = updated.startDate.addingTimeInterval(-TimeInterval(currentLead * 60))
         if candidateTrigger <= oldStart.addingTimeInterval(60) || candidateTrigger <= Date().addingTimeInterval(60) {
             updated.leadMinutesOverride = 0
@@ -446,6 +462,7 @@ public final class RainaAssistantCoordinator {
         if let idx = store.schedules.firstIndex(where: { $0.id == id }) {
             let finishTime = completedAt ?? Date()
             if store.schedules[idx].isCompleted {
+                store.schedules[idx].isRolledOverPending = false
                 if store.schedules[idx].kind == .timedTask {
                     if store.schedules[idx].actualStartTime == nil {
                         store.schedules[idx].actualStartTime = min(store.schedules[idx].startDate, finishTime)
@@ -506,7 +523,7 @@ public final class RainaAssistantCoordinator {
         for var item in items {
             // 短时倒计时双保险：距离现在不到默认提前时长时自动准点提醒（0分钟）
             let minsUntil = item.startDate.timeIntervalSince(now) / 60.0
-            let defLead = Double(store.settings.defaultLeadMinutes(for: item.startDate))
+            let defLead = Double(store.settings.defaultLeadMinutes(for: item.startDate, category: item.category))
             if item.leadMinutesOverride == nil && minsUntil > 0 && minsUntil <= defLead {
                 item.leadMinutesOverride = 0
             }

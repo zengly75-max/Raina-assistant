@@ -3,9 +3,11 @@ import AudioToolbox
 import AVFoundation
 import UIKit
 
-/// 提示音与震动反馈管理（需求2：支持开关/切换/静音，静音模式下自动改为震动提醒）
+/// 提示音与震动反馈管理（支持 6 首 10 秒自定义长铃声 + 静音连续震动 3 次）
 public final class SoundAndHapticManager {
     public static let shared = SoundAndHapticManager()
+    private var previewPlayer: AVAudioPlayer?
+
     private init() {}
 
     /// 判断用户是否在应用设置中关闭了音效或选了静音（系统硬件静音键由 iOS 自动转为震动）
@@ -26,14 +28,40 @@ public final class SoundAndHapticManager {
             return
         }
 
-        if let soundID = effectiveSound.systemSoundID {
-            AudioServicesPlaySystemSound(soundID)
-        }
+        previewSound(effectiveSound)
         triggerLightHaptic()
     }
 
-    /// 试听音效
+    /// 试听 10 秒自定义铃声（若选静音则触发 3 次连续震动）
     public func previewSound(_ option: SoundOption) {
+        previewPlayer?.stop()
+        previewPlayer = nil
+
+        guard option != .muted else {
+            triggerVibration(times: 3)
+            return
+        }
+
+        if let fileName = option.bundleSoundFileName {
+            let nameNoExt = (fileName as NSString).deletingPathExtension
+            let ext = (fileName as NSString).pathExtension
+            if let url = Bundle.main.url(forResource: nameNoExt, withExtension: ext)
+                ?? Bundle.main.url(forResource: nameNoExt, withExtension: ext, subdirectory: "Sounds")
+                ?? Bundle.main.url(forResource: nameNoExt, withExtension: ext, subdirectory: "Resources/Sounds") {
+                do {
+                    try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                    try AVAudioSession.sharedInstance().setActive(true)
+                    let player = try AVAudioPlayer(contentsOf: url)
+                    player.prepareToPlay()
+                    player.play()
+                    previewPlayer = player
+                    return
+                } catch {
+                    // 回退系统音效
+                }
+            }
+        }
+
         if let soundID = option.systemSoundID {
             AudioServicesPlaySystemSound(soundID)
         } else {
@@ -41,10 +69,15 @@ public final class SoundAndHapticManager {
         }
     }
 
+    public func stopPreview() {
+        previewPlayer?.stop()
+        previewPlayer = nil
+    }
+
     public func triggerVibration(times: Int = 3) {
         let count = min(10, max(1, times))
         for i in 0..<count {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.55) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.65) {
                 AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
                 let generator = UINotificationFeedbackGenerator()
                 generator.prepare()

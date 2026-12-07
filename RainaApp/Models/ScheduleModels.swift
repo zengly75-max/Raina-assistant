@@ -20,33 +20,52 @@ public enum ReminderMode: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 }
 
-/// 提醒音效选项（需求2）
+/// 提醒音效选项（支持 6 首 10 秒自定义长铃声 + 静音连续震动 3 次）
 public enum SoundOption: String, Codable, CaseIterable, Identifiable, Sendable {
     case defaultChime = "default_chime"
-    case gentleBell = "gentle_bell"
     case crispMarimba = "crisp_marimba"
     case morningBird = "morning_bird"
+    case gentleBell = "gentle_bell"
+    case crystalBox = "crystal_box"
+    case urgentAlarm = "urgent_alarm"
     case muted = "muted"
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .defaultChime: return "默认清脆提示"
-        case .gentleBell: return "柔和风铃"
-        case .crispMarimba: return "轻快木琴"
-        case .morningBird: return "晨间鸟鸣"
-        case .muted: return "静音（仅震动）"
+        case .defaultChime: return "清脆风铃（10秒）"
+        case .crispMarimba: return "轻快木琴（10秒）"
+        case .morningBird: return "晨间竖琴（10秒）"
+        case .gentleBell: return "温柔钢琴（10秒）"
+        case .crystalBox: return "水晶八音盒（10秒）"
+        case .urgentAlarm: return "紧急清亮闹铃（10秒）"
+        case .muted: return "静音（震动3次）"
         }
     }
 
-    /// 对应系统或 Bundle 音效文件名，nil 表示使用系统默认，muted 表示无声
+    /// App Bundle 内置 10 秒 WAV 铃声文件名
+    public var bundleSoundFileName: String? {
+        switch self {
+        case .defaultChime: return "chime_10s.wav"
+        case .crispMarimba: return "marimba_10s.wav"
+        case .morningBird: return "morning_10s.wav"
+        case .gentleBell: return "piano_10s.wav"
+        case .crystalBox: return "crystal_10s.wav"
+        case .urgentAlarm: return "urgent_alarm_10s.wav"
+        case .muted: return nil
+        }
+    }
+
+    /// 系统兜底音效 ID
     public var systemSoundID: UInt32? {
         switch self {
         case .defaultChime: return 1007
         case .gentleBell: return 1013
         case .crispMarimba: return 1020
         case .morningBird: return 1025
+        case .crystalBox: return 1016
+        case .urgentAlarm: return 1005
         case .muted: return nil
         }
     }
@@ -150,6 +169,12 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
 
     /// 用户是否明确确认允许与其它日程并行重叠
     public var allowOverlapConfirmed: Bool
+    /// 在初次计划上延迟的次数
+    public var delayCount: Int
+    /// 初次计划开始时间（用于对比延迟历史）
+    public var initialPlannedStartDate: Date?
+    /// 是否为跨过 0 点从昨日逾期平移到今日 00:00 的待处理事项
+    public var isRolledOverPending: Bool
 
     public var createdAt: Date
     public var updatedAt: Date
@@ -172,6 +197,9 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         soundOverride: SoundOption? = nil,
         appleCalendarEventId: String? = nil,
         allowOverlapConfirmed: Bool = false,
+        delayCount: Int = 0,
+        initialPlannedStartDate: Date? = nil,
+        isRolledOverPending: Bool = false,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
@@ -192,6 +220,9 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         self.soundOverride = soundOverride
         self.appleCalendarEventId = appleCalendarEventId
         self.allowOverlapConfirmed = allowOverlapConfirmed
+        self.delayCount = delayCount
+        self.initialPlannedStartDate = initialPlannedStartDate ?? startDate
+        self.isRolledOverPending = isRolledOverPending
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -207,11 +238,57 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         max(1, Int(endDate.timeIntervalSince(startDate) / 60))
     }
 
+    /// 清晰的重复周期标注（如“每周三”、“每2天”、“工作日”、“每月15日”）
+    public var recurrenceBadgeText: String? {
+        let cal = Calendar.current
+        switch recurrence {
+        case .none:
+            return nil
+        case .daily:
+            return "每天"
+        case .everyNDays:
+            return "每\(max(2, recurrenceIntervalDays ?? 2))天"
+        case .weekdays:
+            return "每个工作日"
+        case .weekends:
+            return "每个周末"
+        case .weekly:
+            let names = ["", "周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+            let wd = cal.component(.weekday, from: startDate)
+            let dayName = (1...7).contains(wd) ? names[wd] : "每周"
+            return "每\(dayName)"
+        case .monthly:
+            let day = cal.component(.day, from: startDate)
+            return "每月\(day)日"
+        }
+    }
+
+    /// 结束时间超时分钟数（进行中已超过计划结束，或完成后实际结束晚于计划结束）
+    public func overtimeMinutes(at now: Date = Date()) -> Int? {
+        guard kind == .timedTask else { return nil }
+        if isCompleted, let actualEnd = actualEndTime {
+            let diff = Int(actualEnd.timeIntervalSince(endDate) / 60)
+            return diff > 0 ? diff : nil
+        }
+        if !isCompleted, actualStartTime != nil, now > endDate {
+            let diff = Int(now.timeIntervalSince(endDate) / 60)
+            return diff > 0 ? diff : nil
+        }
+        return nil
+    }
+
+    /// 逾期未开始分钟数（已过计划开始时间，但尚未开始且未完成）
+    public func overdueMinutes(at now: Date = Date()) -> Int? {
+        guard !isCompleted, actualStartTime == nil, now > startDate else { return nil }
+        let diff = Int(now.timeIntervalSince(startDate) / 60)
+        return diff >= 1 ? diff : nil
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, title, startDate, endDate, kind, category, recurrence, recurrenceIntervalDays, notes, isCompleted
         case actualStartTime, actualEndTime
         case reminderModeOverride, leadMinutesOverride, soundOverride
-        case appleCalendarEventId, allowOverlapConfirmed, createdAt, updatedAt
+        case appleCalendarEventId, allowOverlapConfirmed, delayCount, initialPlannedStartDate, isRolledOverPending, createdAt, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -234,6 +311,9 @@ public struct ScheduleItem: Identifiable, Codable, Equatable, Sendable {
         soundOverride = try c.decodeIfPresent(SoundOption.self, forKey: .soundOverride)
         appleCalendarEventId = try c.decodeIfPresent(String.self, forKey: .appleCalendarEventId)
         allowOverlapConfirmed = try c.decodeIfPresent(Bool.self, forKey: .allowOverlapConfirmed) ?? false
+        delayCount = try c.decodeIfPresent(Int.self, forKey: .delayCount) ?? 0
+        initialPlannedStartDate = try c.decodeIfPresent(Date.self, forKey: .initialPlannedStartDate) ?? startDate
+        isRolledOverPending = try c.decodeIfPresent(Bool.self, forKey: .isRolledOverPending) ?? false
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }

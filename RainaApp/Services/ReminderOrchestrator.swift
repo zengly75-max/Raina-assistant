@@ -65,7 +65,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         content.body = "太好了，你的 iPhone 本地弹窗和声音提醒已经 100% 正常工作啦~"
         content.categoryIdentifier = "RAINA_REMINDER"
         content.interruptionLevel = .timeSensitive
-        content.sound = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings) ? nil : .default
+        content.sound = resolvedNotificationSound(settings: settings, overrideSound: nil)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
         let req = UNNotificationRequest(identifier: "raina-test-5s", content: content, trigger: trigger)
         try? await notificationCenter.add(req)
@@ -153,7 +153,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         guard settings.enableScheduleDueReminder, !item.isCompleted else { return item.appleCalendarEventId }
 
         let mode = item.reminderModeOverride ?? settings.defaultReminderMode
-        let leadMinutes = item.leadMinutesOverride ?? settings.defaultLeadMinutes(for: item.startDate)
+        let leadMinutes = item.leadMinutesOverride ?? settings.defaultLeadMinutes(for: item.startDate, category: item.category)
         let sound = item.soundOverride ?? settings.selectedSound
         let triggerDate = item.startDate.addingTimeInterval(-TimeInterval(leadMinutes * 60))
 
@@ -176,12 +176,17 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
         let isUrgentAlarm = (item.category == .priority || mode == .alarmTimer)
         let notifCategory = item.kind == .instant ? "RAINA_INSTANT" : "RAINA_TIMED_START"
-        let notifTitle = isUrgentAlarm
-            ? "🚨 紧急闹钟：\(item.title)"
-            : (item.kind == .instant ? "⚡ 提醒：\(item.title)" : "⏱️ 准备开始：\(item.title)")
+        let notifTitle: String
+        if isUrgentAlarm {
+            notifTitle = leadMinutes > 0 ? "🚨 重要提醒：\(item.title)" : "🚨 重要日程「\(item.title)」开始啦！"
+        } else if item.kind == .instant {
+            notifTitle = "⚡ 提醒：\(item.title)"
+        } else {
+            notifTitle = leadMinutes > 0 ? "⏱️ 准备开始：\(item.title)" : "🔔 「\(item.title)」开始啦！"
+        }
         let notifBody = item.kind == .instant
             ? "长按可直接「即刻完成」或输入分钟推迟。"
-            : (leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，长按可「按时开始」「开始计时」或自定义推迟。" : "时间到啦，长按可「开始计时」或自定义推迟。")
+            : (leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，长按可「按时开始」「开始计时」或自定义推迟。" : "日程开始啦，长按可「开始计时」或自定义推迟。")
 
         let baseTrigger = max(now.addingTimeInterval(2), triggerDate)
 
@@ -239,8 +244,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         content.body = "点开或长按选择：已完成、推迟完成时间，或取消计划。"
         content.categoryIdentifier = "RAINA_END_CHECK"
         content.interruptionLevel = .timeSensitive
-        let isMuted = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings, overrideSound: soundOverride)
-        content.sound = isMuted ? nil : .default
+        content.sound = resolvedNotificationSound(settings: settings, overrideSound: soundOverride)
 
         let interval = max(2.0, item.endDate.timeIntervalSinceNow)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
@@ -534,8 +538,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             content.interruptionLevel = .timeSensitive
         }
 
-        let isMuted = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings, overrideSound: soundOverride)
-        content.sound = isMuted ? nil : .default
+        content.sound = resolvedNotificationSound(settings: settings, overrideSound: soundOverride)
 
         // 统一使用 UNTimeIntervalNotificationTrigger（与 5 秒测试通知同通道，最精准可靠）
         let interval = max(2.0, triggerDate.timeIntervalSinceNow)
@@ -566,5 +569,17 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
         try? await notificationCenter.add(request)
+    }
+
+    /// 解析通知铃声：优先使用 App 内置 10 秒自定义 WAV 铃声，静音模式返回 nil（由系统/连发触发震动）
+    private func resolvedNotificationSound(settings: AppSettings, overrideSound: SoundOption?) -> UNNotificationSound? {
+        if SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings, overrideSound: overrideSound) {
+            return nil
+        }
+        let effective = overrideSound ?? settings.selectedSound
+        if let fileName = effective.bundleSoundFileName {
+            return UNNotificationSound(named: UNNotificationSoundName(rawValue: fileName))
+        }
+        return .default
     }
 }

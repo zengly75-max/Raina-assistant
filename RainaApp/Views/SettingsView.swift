@@ -91,20 +91,29 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("作息默认提前提醒时长（自由输入分钟）") {
+                Section("默认提前提醒时长（0=准点开始，可自由修改）") {
                     HStack {
-                        Text("工作日默认提前（分钟）")
+                        Text("普通事项工作日提前（分钟）")
                         Spacer()
-                        TextField("15", value: $store.settings.weekdayLeadMinutes, format: .number)
+                        TextField("0", value: $store.settings.weekdayLeadMinutes, format: .number)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 72)
                             .textFieldStyle(.roundedBorder)
                     }
                     HStack {
-                        Text("周末默认提前（分钟）")
+                        Text("普通事项周末提前（分钟）")
                         Spacer()
-                        TextField("30", value: $store.settings.weekendLeadMinutes, format: .number)
+                        TextField("0", value: $store.settings.weekendLeadMinutes, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 72)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack {
+                        Text("🌟 重要优先事项默认提前（分钟）")
+                        Spacer()
+                        TextField("3", value: $store.settings.priorityLeadMinutes, format: .number)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 72)
@@ -209,7 +218,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v3.11 · 莫兰迪知性版")
+                        Text("v4.0 · 每日莫兰迪换肤版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
