@@ -88,7 +88,12 @@ public final class RainaAssistantCoordinator {
                         if !item.isCompleted {
                             await self.toggleScheduleComplete(id: uuid)
                         }
+                    case "ACTION_ACK_ON_TIME":
+                        // 知道了，按原计划时间按时开始：立即停止后续连环震动/提醒，不改时间
+                        self.reminderOrchestrator.stopBurstRemindersOnly(for: uuid)
+                        self.showToast("👌 收到，保持「\(item.title)」按原计划时间开始")
                     case "ACTION_TIMED_START":
+                        self.reminderOrchestrator.stopBurstRemindersOnly(for: uuid)
                         self.startTimedTask(id: uuid)
                     case "ACTION_SNOOZE_CUSTOM":
                         let mins = max(1, Int(userInputText ?? "") ?? 15)

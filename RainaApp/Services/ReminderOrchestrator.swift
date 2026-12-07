@@ -106,10 +106,11 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             options: []
         )
 
-        let timedStartAction = UNNotificationAction(identifier: "ACTION_TIMED_START", title: "▶️ 开始计时", options: [])
+        let ackOnTimeAction = UNNotificationAction(identifier: "ACTION_ACK_ON_TIME", title: "👌 知道了，按时开始", options: [])
+        let timedStartAction = UNNotificationAction(identifier: "ACTION_TIMED_START", title: "▶️ 立刻开始计时", options: [])
         let timedStartCategory = UNNotificationCategory(
             identifier: "RAINA_TIMED_START",
-            actions: [timedStartAction, customSnoozeAction],
+            actions: [ackOnTimeAction, timedStartAction, customSnoozeAction],
             intentIdentifiers: [],
             options: []
         )
@@ -233,6 +234,12 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
         let request = UNNotificationRequest(identifier: "end-check-\(item.id.uuidString)", content: content, trigger: trigger)
         try? await notificationCenter.add(request)
+    }
+
+    /// 仅停止该日程的后续连环震动/闹钟提醒（保留结束确认通知与苹果日历）
+    public func stopBurstRemindersOnly(for id: UUID) {
+        let burstIds = (1...5).map { "schedule-\(id.uuidString)-burst-\($0)" }
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: burstIds)
     }
 
     private func cancelPendingBurstNotifications(for id: UUID) {
