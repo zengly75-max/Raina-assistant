@@ -389,8 +389,8 @@ struct ScheduleEditorSheet: View {
                     }
                 }
 
-                // 实际起始/完成时间与耗时修正 + 误触复原按钮
-                if item.isCompleted || item.actualStartTime != nil || item.actualEndTime != nil || item.isRolledOverPending {
+                // 仅已完成或待处理补录时显示实际耗时修正；进行中只提供误触复原，不修正耗时
+                if item.isCompleted || item.isRolledOverPending {
                     Section("实际起始与完成时间（耗时修正）") {
                         Toggle("标记为已完成", isOn: $item.isCompleted)
                         DatePicker("实际开始时间", selection: $editActualStart, displayedComponents: [.date, .hourAndMinute])
@@ -410,6 +410,26 @@ struct ScheduleEditorSheet: View {
                             item.actualEndTime = nil
                             item.isCompleted = false
                             item.isRolledOverPending = false
+                            onSave(item)
+                            coordinator.showToast("↩️ 已复原「\(item.title)」为未开始状态（恢复原计划时间）", durationSeconds: 5.0)
+                            dismiss()
+                        } label: {
+                            Label("↩️ 误触复原：恢复为未开始（按原计划时间）", systemImage: "arrow.uturn.backward.circle.fill")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(RainaTheme.primary)
+                        }
+                    }
+                } else if item.actualStartTime != nil {
+                    Section("进行中状态操作") {
+                        Button {
+                            let dur = item.endDate.timeIntervalSince(item.startDate)
+                            if let origStart = item.initialPlannedStartDate {
+                                item.startDate = origStart
+                                item.endDate = origStart.addingTimeInterval(dur)
+                            }
+                            item.actualStartTime = nil
+                            item.actualEndTime = nil
+                            item.isCompleted = false
                             onSave(item)
                             coordinator.showToast("↩️ 已复原「\(item.title)」为未开始状态（恢复原计划时间）", durationSeconds: 5.0)
                             dismiss()

@@ -390,10 +390,10 @@ struct TodayDashboardView: View {
 
                             if isInProgress {
                                 Button("完成") {
-                                    editingScheduleItem = item
+                                    Task { await coordinator.toggleScheduleComplete(id: item.id) }
                                 }
                                 .font(.caption2.bold())
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.borderedProminent)
                                 .tint(RainaTheme.sageGreen)
                             }
 
@@ -407,11 +407,10 @@ struct TodayDashboardView: View {
                             }
                         }
 
-                        // 状态 1：未开始（未逾期）→ 即刻开始 / 延后 / 取消（右划可快捷删除）
+                        // 状态 1：未开始（未逾期）→ 即刻开始 / 延后（左滑可删除）
                         if isNotStartedOnTime {
-                            let hasAlarm = item.reminderModeOverride == .alarmTimer
-                                || item.category == .priority
-                                || (item.reminderModeOverride == nil && coordinator.store.settings.defaultReminderMode == .alarmTimer)
+                            let effectiveMode = item.reminderModeOverride ?? coordinator.store.settings.defaultReminderMode
+                            let hasAlarm = (effectiveMode == .alarmTimer)
                             HStack(spacing: 8) {
                                 if item.kind == .instant {
                                     Button {
@@ -500,23 +499,6 @@ struct TodayDashboardView: View {
                                         .foregroundStyle(RainaTheme.sageGreen)
                                 }
 
-                                Spacer()
-                            }
-                            .padding(.leading, 26)
-                        }
-                        // 状态 3：进行中且已超时 → 提示修正耗时
-                        else if isInProgress && overtimeMins != nil {
-                            HStack(spacing: 8) {
-                                Button {
-                                    editingScheduleItem = item
-                                } label: {
-                                    Label("✏️ 修正起始/完成时间", systemImage: "pencil")
-                                        .font(.caption2.weight(.medium))
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4)
-                                        .background(RainaTheme.warmAccent.opacity(0.15), in: Capsule())
-                                        .foregroundStyle(RainaTheme.warmAccent)
-                                }
                                 Spacer()
                             }
                             .padding(.leading, 26)
