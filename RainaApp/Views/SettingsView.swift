@@ -209,7 +209,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v3.10 · 莫兰迪知性版")
+                        Text("v3.11 · 莫兰迪知性版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
@@ -224,8 +224,20 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("设置")
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("保存") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            store.saveSettings()
+                            coordinator.showToast("✅ 设置已全部保存生效！", durationSeconds: 5.0)
+                            Task { await coordinator.refreshDailyProactiveSchedules() }
+                        }
+                    }
+                    .fontWeight(.semibold)
+                    .foregroundStyle(RainaTheme.primary)
+                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("完成") {
@@ -236,7 +248,7 @@ struct SettingsView: View {
             }
             .onChange(of: store.settings) { _, _ in
                 store.saveSettings()
-                coordinator.showToast("✅ 设置已保存生效", durationSeconds: 20.0)
+                coordinator.showToast("✅ 设置已保存生效", durationSeconds: 5.0)
                 Task { await coordinator.refreshDailyProactiveSchedules() }
             }
             .confirmationDialog("确认清空全部本地日程、饮食、睡眠和设置？此操作不可恢复。", isPresented: $showWipeConfirm, titleVisibility: .visible) {

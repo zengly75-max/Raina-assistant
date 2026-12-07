@@ -259,12 +259,13 @@ struct TodayDashboardView: View {
                                 .buttonStyle(.bordered)
                                 .tint(RainaTheme.sageGreen)
                             }
-                            if item.allowOverlapConfirmed {
+                            if !item.isCompleted && !coordinator.scheduleManager.detectConflicts(for: item, excludingId: item.id).isEmpty {
                                 Text("并行")
                                     .font(.caption2)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(.orange.opacity(0.15), in: Capsule())
+                                    .fixedSize()
                             }
                         }
 
@@ -313,8 +314,10 @@ struct TodayDashboardView: View {
                                     Button {
                                         coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(title: item.title, date: item.startDate)
                                     } label: {
-                                        Label("系统闹钟", systemImage: "alarm.fill")
+                                        Label("闹钟", systemImage: "alarm.fill")
                                             .font(.caption2.weight(.medium))
+                                            .lineLimit(1)
+                                            .fixedSize()
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 4)
                                             .background(RainaTheme.sand.opacity(0.22), in: Capsule())
