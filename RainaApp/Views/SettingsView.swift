@@ -71,6 +71,24 @@ struct SettingsView: View {
                             .font(.caption)
                         }
                     }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("⏰ 联动 iPhone 原生系统闹钟")
+                            .font(.subheadline.weight(.medium))
+                        Text("因苹果系统限制，第三方 App 不能静默写系统时钟；可在「快捷指令」建一个叫 RainaSetAlarm 的指令（拆分文本 | → 创建闹钟），之后在日程里点「系统闹钟」即可一键写入真正响到关掉的苹果闹钟。不配时，Raina 闹钟模式也会连续 8 波强提醒 1 分钟。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("测试联动系统闹钟（+2 分钟）") {
+                            coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(
+                                title: "Raina系统闹钟测试",
+                                date: Date().addingTimeInterval(120)
+                            )
+                        }
+                        .font(.caption.bold())
+                        .buttonStyle(.bordered)
+                        .tint(RainaTheme.warmAccent)
+                    }
+                    .padding(.vertical, 4)
                 }
 
                 Section("作息默认提前提醒时长（自由输入分钟）") {
@@ -191,7 +209,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v3.6 · 莫兰迪知性版")
+                        Text("v3.7 · 莫兰迪知性版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {

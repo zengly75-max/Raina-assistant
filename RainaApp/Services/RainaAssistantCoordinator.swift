@@ -145,7 +145,9 @@ public final class RainaAssistantCoordinator {
             } else if identifier.contains("shower") || identifier.contains("23pm") {
                 self.shouldShowBathReportModal = true
             } else if identifier.contains("workoff") {
-                self.shouldShowEveningCaloriePrompt = true
+                if !self.isTodayAllMealsConfirmed {
+                    self.shouldShowEveningCaloriePrompt = true
+                }
             }
         }
     }
@@ -597,6 +599,25 @@ public final class RainaAssistantCoordinator {
         }
     }
 
+    /// 今日是否已确认「完成全部进食」（确认后当天不再反复弹窗询问今天吃了什么）
+    public var isTodayAllMealsConfirmed: Bool {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let todayKey = fmt.string(from: Date())
+        return UserDefaults.standard.string(forKey: "raina_all_meals_done_day") == todayKey
+    }
+
+    /// 标记今日已完成全部进食，今天不再反复弹窗询问
+    @MainActor
+    public func markTodayAllMealsDone() {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let todayKey = fmt.string(from: Date())
+        UserDefaults.standard.set(todayKey, forKey: "raina_all_meals_done_day")
+        shouldShowEveningCaloriePrompt = false
+        showToast("✅ 已标记今日完成全部进食，今天不再打扰询问啦～", durationSeconds: 5.0)
+    }
+
     // MARK: - 下班确认（需求6）
 
     @MainActor
@@ -615,7 +636,9 @@ public final class RainaAssistantCoordinator {
             nutritionEngine: nutritionEngine
         )
         await reminderOrchestrator.scheduleShowerReminder(workOffRecord: record, reportText: report, settings: store.settings)
-        shouldShowEveningCaloriePrompt = true
+        if !isTodayAllMealsConfirmed {
+            shouldShowEveningCaloriePrompt = true
+        }
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
         assistantFeedback = "辛苦啦宝贝！已记录 \(fmt.string(from: time)) 下班，将在 \(fmt.string(from: record.showerReminderTime)) 提醒你洗澡并送上男友风晚报。"

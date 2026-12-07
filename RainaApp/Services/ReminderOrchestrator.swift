@@ -186,13 +186,13 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let baseTrigger = max(now.addingTimeInterval(2), triggerDate)
 
         if isUrgentAlarm {
-            // 紧急事项/闹钟模式：1 分钟内连环 4 波强响铃/强震动提醒（0s, +12s, +24s, +36s）
-            let burstOffsets: [TimeInterval] = [0, 12, 24, 36]
+            // 紧急事项/闹钟模式：1 分钟内密集连环 8 波强响铃/强震动提醒（每 8 秒一次，持续约 1 分钟）
+            let burstOffsets: [TimeInterval] = [0, 8, 16, 24, 32, 40, 48, 56]
             for (idx, offset) in burstOffsets.enumerated() {
                 let id = idx == 0 ? "schedule-\(item.id.uuidString)" : "schedule-\(item.id.uuidString)-burst-\(idx)"
                 await scheduleLocalNotification(
                     identifier: id,
-                    title: idx == 0 ? notifTitle : "🚨 再次提醒(\(idx + 1)/4)：\(item.title)",
+                    title: idx == 0 ? notifTitle : "🚨 紧急闹钟(\(idx + 1)/8)：\(item.title)",
                     body: notifBody,
                     triggerDate: baseTrigger.addingTimeInterval(offset),
                     settings: settings,
@@ -250,7 +250,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
     /// 仅停止该日程的后续连环震动/闹钟提醒（保留结束确认通知与苹果日历）
     public func stopBurstRemindersOnly(for id: UUID) {
-        let burstIds = (1...5).map { "schedule-\(id.uuidString)-burst-\($0)" }
+        let burstIds = (1...10).map { "schedule-\(id.uuidString)-burst-\($0)" }
         notificationCenter.removePendingNotificationRequests(withIdentifiers: burstIds)
     }
 
@@ -261,7 +261,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             "alarm-\(id.uuidString)",
             "end-check-\(id.uuidString)"
         ]
-        for idx in 1...5 {
+        for idx in 1...10 {
             ids.append("schedule-\(id.uuidString)-burst-\(idx)")
         }
         notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)

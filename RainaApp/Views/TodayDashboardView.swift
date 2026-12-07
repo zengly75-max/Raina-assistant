@@ -196,74 +196,135 @@ struct TodayDashboardView: View {
                     .padding(.vertical, 8)
             } else {
                 ForEach(items) { item in
-                    HStack {
-                        Button {
-                            Task { await coordinator.toggleScheduleComplete(id: item.id) }
-                        } label: {
-                            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(item.isCompleted ? .green : .secondary)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(item.title)
-                                    .strikethrough(item.isCompleted)
-                                    .font(.subheadline.weight(.medium))
-                                Text(item.kind == .instant ? "⚡ 瞬间" : "⏱️ 计时")
-                                    .font(.caption2)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background((item.kind == .instant ? RainaTheme.sageGreen : RainaTheme.primary).opacity(0.15), in: Capsule())
-                            }
-                            if item.isCompleted {
-                                if item.kind == .timedTask, let actualMins = item.actualDurationMinutes {
-                                    Text("✅ 已完成 · 实耗 \(actualMins)m（计划 \(item.plannedDurationMinutes)m）")
-                                        .font(.caption)
-                                        .foregroundStyle(RainaTheme.sageGreen)
-                                } else {
-                                    Text("✅ 已完成")
-                                        .font(.caption)
-                                        .foregroundStyle(RainaTheme.sageGreen)
-                                }
-                            } else if item.kind == .instant {
-                                Text("提醒时间 \(formatTime(item.startDate))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            } else if let startedAt = item.actualStartTime {
-                                Text("进行中（\(formatTime(startedAt)) 开始）· 计划 \(item.plannedDurationMinutes)m")
-                                    .font(.caption)
-                                    .foregroundStyle(RainaTheme.warmAccent)
-                            } else {
-                                Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))（计划 \(item.plannedDurationMinutes)m）")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            editingScheduleItem = item
-                        }
-                        Spacer()
-                        if !item.isCompleted && item.kind == .timedTask && item.actualStartTime == nil {
-                            Button("▶️ 开始") {
-                                coordinator.startTimedTask(id: item.id)
-                            }
-                            .font(.caption2.bold())
-                            .buttonStyle(.bordered)
-                            .tint(RainaTheme.primary)
-                        } else if !item.isCompleted && item.kind == .instant {
-                            Button("即刻完成") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Button {
                                 Task { await coordinator.toggleScheduleComplete(id: item.id) }
+                            } label: {
+                                Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(item.isCompleted ? .green : .secondary)
                             }
-                            .font(.caption2.bold())
-                            .buttonStyle(.bordered)
-                            .tint(RainaTheme.sageGreen)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(item.title)
+                                        .strikethrough(item.isCompleted)
+                                        .font(.subheadline.weight(.medium))
+                                    Text(item.kind == .instant ? "⚡ 瞬间" : "⏱️ 计时")
+                                        .font(.caption2)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background((item.kind == .instant ? RainaTheme.sageGreen : RainaTheme.primary).opacity(0.15), in: Capsule())
+                                }
+                                if item.isCompleted {
+                                    if item.kind == .timedTask, let actualMins = item.actualDurationMinutes {
+                                        Text("✅ 已完成 · 实耗 \(actualMins)m（计划 \(item.plannedDurationMinutes)m）· 点此可改耗时")
+                                            .font(.caption)
+                                            .foregroundStyle(RainaTheme.sageGreen)
+                                    } else {
+                                        Text("✅ 已完成 · 点此可修改记录")
+                                            .font(.caption)
+                                            .foregroundStyle(RainaTheme.sageGreen)
+                                    }
+                                } else if item.kind == .instant {
+                                    Text("提醒时间 \(formatTime(item.startDate))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else if let startedAt = item.actualStartTime {
+                                    Text("进行中（\(formatTime(startedAt)) 开始）· 计划 \(item.plannedDurationMinutes)m")
+                                        .font(.caption)
+                                        .foregroundStyle(RainaTheme.warmAccent)
+                                } else {
+                                    Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))（计划 \(item.plannedDurationMinutes)m）")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                editingScheduleItem = item
+                            }
+                            Spacer()
+                            if !item.isCompleted && item.kind == .timedTask && item.actualStartTime == nil {
+                                Button("▶️ 开始") {
+                                    coordinator.startTimedTask(id: item.id)
+                                }
+                                .font(.caption2.bold())
+                                .buttonStyle(.bordered)
+                                .tint(RainaTheme.primary)
+                            } else if !item.isCompleted && item.kind == .instant {
+                                Button("即刻完成") {
+                                    Task { await coordinator.toggleScheduleComplete(id: item.id) }
+                                }
+                                .font(.caption2.bold())
+                                .buttonStyle(.bordered)
+                                .tint(RainaTheme.sageGreen)
+                            }
+                            if item.allowOverlapConfirmed {
+                                Text("并行")
+                                    .font(.caption2)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.orange.opacity(0.15), in: Capsule())
+                            }
                         }
-                        if item.allowOverlapConfirmed {
-                            Text("并行")
-                                .font(.caption2)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.orange.opacity(0.15), in: Capsule())
+
+                        // 今日未完成日程快捷操作栏：提前 / 延后 / 取消（同步苹果日历）
+                        if !item.isCompleted {
+                            HStack(spacing: 8) {
+                                Menu {
+                                    Button("提前 15 分钟") { shiftTodaySchedule(item, seconds: -900, label: "提前 15 分钟") }
+                                    Button("提前 30 分钟") { shiftTodaySchedule(item, seconds: -1800, label: "提前 30 分钟") }
+                                    Button("提前 1 小时") { shiftTodaySchedule(item, seconds: -3600, label: "提前 1 小时") }
+                                } label: {
+                                    Label("提前", systemImage: "backward.fill")
+                                        .font(.caption2.weight(.medium))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(RainaTheme.primary.opacity(0.12), in: Capsule())
+                                        .foregroundStyle(RainaTheme.primary)
+                                }
+
+                                Menu {
+                                    Button("延后 15 分钟") { shiftTodaySchedule(item, seconds: 900, label: "延后 15 分钟") }
+                                    Button("延后 30 分钟") { shiftTodaySchedule(item, seconds: 1800, label: "延后 30 分钟") }
+                                    Button("延后 1 小时") { shiftTodaySchedule(item, seconds: 3600, label: "延后 1 小时") }
+                                    Button("延后 1 天") { shiftTodaySchedule(item, seconds: 86400, label: "延后 1 天") }
+                                } label: {
+                                    Label("延后", systemImage: "forward.fill")
+                                        .font(.caption2.weight(.medium))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(RainaTheme.warmAccent.opacity(0.14), in: Capsule())
+                                        .foregroundStyle(RainaTheme.warmAccent)
+                                }
+
+                                Button(role: .destructive) {
+                                    coordinator.cancelSchedulePlan(id: item.id)
+                                } label: {
+                                    Label("取消", systemImage: "trash")
+                                        .font(.caption2.weight(.medium))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(Color.red.opacity(0.10), in: Capsule())
+                                        .foregroundStyle(.red)
+                                }
+
+                                if item.reminderModeOverride == .alarmTimer || item.category == .priority {
+                                    Button {
+                                        coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(title: item.title, date: item.startDate)
+                                    } label: {
+                                        Label("系统闹钟", systemImage: "alarm.fill")
+                                            .font(.caption2.weight(.medium))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(RainaTheme.sand.opacity(0.22), in: Capsule())
+                                            .foregroundStyle(RainaTheme.warmAccent)
+                                    }
+                                }
+
+                                Spacer()
+                            }
+                            .padding(.leading, 26)
                         }
                     }
                     .padding(.vertical, 4)
@@ -299,6 +360,15 @@ struct TodayDashboardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(RainaTheme.sand.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func shiftTodaySchedule(_ item: ScheduleItem, seconds: TimeInterval, label: String) {
+        Task {
+            if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: seconds, newStartDate: nil) {
+                await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
+                coordinator.showToast("✅ 已将「\(updated.title)」\(label)，并同步苹果日历", durationSeconds: 5.0)
+            }
+        }
     }
 
     private func formatTime(_ date: Date) -> String {

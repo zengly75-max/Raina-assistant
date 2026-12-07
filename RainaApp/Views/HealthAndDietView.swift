@@ -122,6 +122,23 @@ struct HealthAndDietView: View {
                     } label: {
                         Label("记录一餐（自动估算热量）", systemImage: "plus.circle.fill")
                     }
+
+                    if coordinator.isTodayAllMealsConfirmed {
+                        HStack {
+                            Image(systemName: "checkmark.seal.fill")
+                                .foregroundStyle(RainaTheme.sageGreen)
+                            Text("今日已确认完成全部进食（不再反复询问）")
+                                .font(.caption)
+                                .foregroundStyle(RainaTheme.sageGreen)
+                        }
+                    } else {
+                        Button {
+                            coordinator.markTodayAllMealsDone()
+                        } label: {
+                            Label("✅ 今日已完成全部进食（不再反复问我）", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(RainaTheme.sageGreen)
+                        }
+                    }
                 }
 
                 // 3. 周总热量与日均热量（需求5）

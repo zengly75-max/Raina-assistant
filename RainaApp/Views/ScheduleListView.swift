@@ -14,65 +14,51 @@ struct ScheduleListView: View {
         let date: Date
     }
 
-    private var next3Days: [DayGroup] {
+    private var timetableDays: [Date] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today
-        let dayAfter = cal.date(byAdding: .day, value: 2, to: today) ?? today
-        return [
-            DayGroup(label: "今天 · \(shortDate(today))", date: today),
-            DayGroup(label: "明天 · \(shortDate(tomorrow))", date: tomorrow),
-            DayGroup(label: "后天 · \(shortDate(dayAfter))", date: dayAfter)
-        ]
+        return (-1..<7).compactMap { cal.date(byAdding: .day, value: $0, to: today) }
     }
 
-    private var scrollable7Days: [Date] {
+    private var scrollableDays: [Date] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: today) }
+        return (-2..<7).compactMap { cal.date(byAdding: .day, value: $0, to: today) }
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("视图模式", selection: $viewMode) {
-                    Text("近 3 天总览").tag(0)
-                    Text("按日滑动").tag(1)
+                    Text("📅 课程表总览").tag(0)
+                    Text("📋 按日列表").tag(1)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
                 .padding(.vertical, 8)
 
                 if viewMode == 0 {
-                    List {
-                        ForEach(next3Days) { dayGroup in
-                            let dayItems = coordinator.scheduleManager.schedules(on: dayGroup.date)
-                            Section(dayGroup.label) {
-                                if dayItems.isEmpty {
-                                    Text("暂无安排，轻松留白~")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    ForEach(dayItems) { item in
-                                        scheduleListRow(item)
-                                    }
-                                }
-                            }
+                    TimetableGridView(
+                        days: timetableDays,
+                        schedulesProvider: { day in
+                            coordinator.scheduleManager.schedules(on: day)
+                        },
+                        onSelectItem: { item in
+                            editingItem = item
                         }
-                    }
-                    .listStyle(.insetGrouped)
-                    .contentMargins(.bottom, 84)
+                    )
                 } else {
-                    // 横向滑动 7 天胶囊日期条 + 日期选择器
+                    // 横向滑动日期胶囊条（含历史前天/昨天 + 未来6天）+ 日期选择器
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(scrollable7Days, id: \.self) { day in
+                            ForEach(scrollableDays, id: \.self) { day in
                                 let isSelected = Calendar.current.isDate(day, inSameDayAs: selectedDate)
+                                let isToday = Calendar.current.isDateInToday(day)
                                 Button {
                                     selectedDate = day
                                 } label: {
                                     VStack(spacing: 3) {
-                                        Text(weekdayShort(day))
+                                        Text(isToday ? "今天" : weekdayShort(day))
                                             .font(.caption2)
                                         Text("\(Calendar.current.component(.day, from: day))")
                                             .font(.headline)
@@ -248,11 +234,14 @@ private struct ScheduleRowView: View {
 }
 
 struct ScheduleEditorSheet: View {
+    @Environment(RainaAssistantCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
     @State private var item: ScheduleItem
     @State private var durationText: String
     @State private var useCustomLead: Bool
     @State private var customLeadText: String
+    @State private var editActualStart: Date
+    @State private var editActualEnd: Date
     let onSave: (ScheduleItem) -> Void
 
     init(initialItem: ScheduleItem, onSave: @escaping (ScheduleItem) -> Void) {
@@ -261,6 +250,8 @@ struct ScheduleEditorSheet: View {
         _durationText = State(initialValue: "\(initDur)")
         _useCustomLead = State(initialValue: initialItem.leadMinutesOverride != nil)
         _customLeadText = State(initialValue: "\(initialItem.leadMinutesOverride ?? 5)")
+        _editActualStart = State(initialValue: initialItem.actualStartTime ?? initialItem.startDate)
+        _editActualEnd = State(initialValue: initialItem.actualEndTime ?? initialItem.endDate)
         self.onSave = onSave
     }
 
@@ -347,6 +338,47 @@ struct ScheduleEditorSheet: View {
                             Text(sound.displayName).tag(SoundOption?.some(sound))
                         }
                     }
+                    .onChange(of: item.soundOverride) { _, newSound in
+                        let effective = newSound ?? coordinator.store.settings.selectedSound
+                        if effective == .muted {
+                            SoundAndHapticManager.shared.triggerVibration(times: coordinator.store.settings.silentVibrationCount)
+                        } else {
+                            SoundAndHapticManager.shared.previewSound(effective)
+                        }
+                    }
+
+                    Button {
+                        let effective = item.soundOverride ?? coordinator.store.settings.selectedSound
+                        if effective == .muted {
+                            SoundAndHapticManager.shared.triggerVibration(times: coordinator.store.settings.silentVibrationCount)
+                        } else {
+                            SoundAndHapticManager.shared.previewSound(effective)
+                        }
+                    } label: {
+                        Label("🔊 试听当前铃声/震动", systemImage: "speaker.wave.2.fill")
+                            .font(.subheadline)
+                    }
+
+                    Button {
+                        coordinator.reminderOrchestrator.triggerSystemAlarmShortcut(title: item.title.isEmpty ? "Raina提醒" : item.title, date: item.startDate)
+                    } label: {
+                        Label("⏰ 同步写入 iPhone 原生系统闹钟", systemImage: "alarm.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(RainaTheme.warmAccent)
+                    }
+                }
+
+                // 历史完成时间与实际耗时修正（已完成或已开始过的日程随时可改）
+                if item.isCompleted || item.actualStartTime != nil || item.actualEndTime != nil {
+                    Section("历史实际耗时修正") {
+                        Toggle("已完成", isOn: $item.isCompleted)
+                        DatePicker("实际开始时间", selection: $editActualStart, displayedComponents: [.date, .hourAndMinute])
+                        DatePicker("实际完成时间", selection: $editActualEnd, displayedComponents: [.date, .hourAndMinute])
+                        let realMins = max(1, Int(editActualEnd.timeIntervalSince(editActualStart) / 60))
+                        Text("修正后实际耗时：\(realMins) 分钟")
+                            .font(.caption)
+                            .foregroundStyle(RainaTheme.sageGreen)
+                    }
                 }
 
                 Section("备注") {
@@ -376,6 +408,10 @@ struct ScheduleEditorSheet: View {
                             item.leadMinutesOverride = leadVal
                         } else {
                             item.leadMinutesOverride = nil
+                        }
+                        if item.isCompleted || item.actualStartTime != nil || item.actualEndTime != nil {
+                            item.actualStartTime = editActualStart
+                            item.actualEndTime = item.isCompleted ? max(editActualStart, editActualEnd) : nil
                         }
                         onSave(item)
                         dismiss()
@@ -583,6 +619,26 @@ struct VoiceScheduleConfirmSheet: View {
                                 Text(sound.displayName).tag(SoundOption?.some(sound))
                             }
                         }
+                        .onChange(of: items[selectedIndex].soundOverride) { _, newSound in
+                            let effective = newSound ?? .defaultChime
+                            if effective == .muted {
+                                SoundAndHapticManager.shared.triggerVibration(times: 2)
+                            } else {
+                                SoundAndHapticManager.shared.previewSound(effective)
+                            }
+                        }
+
+                        Button {
+                            let effective = items[selectedIndex].soundOverride ?? .defaultChime
+                            if effective == .muted {
+                                SoundAndHapticManager.shared.triggerVibration(times: 2)
+                            } else {
+                                SoundAndHapticManager.shared.previewSound(effective)
+                            }
+                        } label: {
+                            Label("🔊 试听所选铃声/震动", systemImage: "speaker.wave.2.fill")
+                                .font(.subheadline)
+                        }
                     }
 
                     if items.count > 1 {
@@ -625,5 +681,198 @@ struct VoiceScheduleConfirmSheet: View {
                 }
             }
         }
+    }
+}
+
+/// 课程表式多日时间轴网格（支持左右滑动查看昨天与未来 7 天，点击任意日程块直接编辑修改）
+private struct TimetableGridView: View {
+    let days: [Date]
+    let schedulesProvider: (Date) -> [ScheduleItem]
+    let onSelectItem: (ScheduleItem) -> Void
+
+    private let startHour = 6
+    private let endHour = 24
+    private let hourHeight: CGFloat = 56
+    private let dayColumnWidth: CGFloat = 112
+    private let timeAxisWidth: CGFloat = 44
+
+    private var totalGridHeight: CGFloat {
+        CGFloat(endHour - startHour) * hourHeight
+    }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: true) {
+            HStack(alignment: .top, spacing: 0) {
+                // 左侧固定小时刻度轴
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 50)
+                    ForEach(startHour..<endHour, id: \.self) { hour in
+                        Text(String(format: "%02d:00", hour))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .frame(width: timeAxisWidth, height: hourHeight, alignment: .topTrailing)
+                            .padding(.trailing, 4)
+                    }
+                }
+
+                // 右侧横向可滑动课程表列
+                ScrollView(.horizontal, showsIndicators: true) {
+                    VStack(spacing: 0) {
+                        // 星期日期表头
+                        HStack(spacing: 0) {
+                            ForEach(days, id: \.self) { day in
+                                let isToday = Calendar.current.isDateInToday(day)
+                                VStack(spacing: 2) {
+                                    Text(dayHeaderLabel(day))
+                                        .font(.caption2.weight(isToday ? .bold : .regular))
+                                        .foregroundStyle(isToday ? RainaTheme.primary : .secondary)
+                                    Text(shortMD(day))
+                                        .font(.subheadline.weight(isToday ? .bold : .medium))
+                                        .foregroundStyle(isToday ? .white : .primary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2)
+                                        .background(isToday ? RainaTheme.primary : Color.clear, in: Capsule())
+                                }
+                                .frame(width: dayColumnWidth, height: 50)
+                                .background(Color(.secondarySystemBackground).opacity(0.6))
+                                .overlay(
+                                    Rectangle()
+                                        .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+                                )
+                            }
+                        }
+
+                        // 多日网格主体
+                        HStack(spacing: 0) {
+                            ForEach(days, id: \.self) { day in
+                                let dayItems = schedulesProvider(day)
+                                ZStack(alignment: .topLeading) {
+                                    // 小时横线背景
+                                    VStack(spacing: 0) {
+                                        ForEach(startHour..<endHour, id: \.self) { _ in
+                                            Rectangle()
+                                                .fill(Calendar.current.isDateInToday(day) ? RainaTheme.primary.opacity(0.03) : Color.clear)
+                                                .frame(width: dayColumnWidth, height: hourHeight)
+                                                .overlay(
+                                                    VStack {
+                                                        Divider().opacity(0.45)
+                                                        Spacer()
+                                                    }
+                                                )
+                                        }
+                                    }
+
+                                    // 当天当前时间指示红线
+                                    if Calendar.current.isDateInToday(day) {
+                                        let nowY = yPosition(for: Date())
+                                        HStack(spacing: 0) {
+                                            Circle()
+                                                .fill(RainaTheme.warmAccent)
+                                                .frame(width: 6, height: 6)
+                                            Rectangle()
+                                                .fill(RainaTheme.warmAccent)
+                                                .frame(height: 1.5)
+                                        }
+                                        .frame(width: dayColumnWidth)
+                                        .offset(y: nowY - 3)
+                                    }
+
+                                    // 渲染当天所有日程色块（点击直接编辑）
+                                    ForEach(dayItems) { item in
+                                        let topY = yPosition(for: item.startDate)
+                                        let blockHeight = max(36, CGFloat(item.plannedDurationMinutes) / 60.0 * hourHeight)
+                                        let color = categoryColor(item.category)
+
+                                        Button {
+                                            onSelectItem(item)
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                HStack(spacing: 3) {
+                                                    if item.isCompleted {
+                                                        Text("✅").font(.system(size: 10))
+                                                    }
+                                                    Text(item.title)
+                                                        .font(.caption.weight(.semibold))
+                                                        .lineLimit(blockHeight > 52 ? 2 : 1)
+                                                        .strikethrough(item.isCompleted)
+                                                }
+                                                Text("\(hmString(item.startDate))-\(hmString(item.endDate))")
+                                                    .font(.system(size: 10))
+                                                    .opacity(0.82)
+                                            }
+                                            .foregroundStyle(color)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 4)
+                                            .frame(width: dayColumnWidth - 8, height: blockHeight - 2, alignment: .topLeading)
+                                            .background(color.opacity(item.isCompleted ? 0.08 : 0.16), in: RoundedRectangle(cornerRadius: 8))
+                                            .overlay(
+                                                HStack {
+                                                    RoundedRectangle(cornerRadius: 2)
+                                                        .fill(color)
+                                                        .frame(width: 3)
+                                                    Spacer()
+                                                }
+                                                .padding(.vertical, 3)
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                        .offset(x: 4, y: topY)
+                                    }
+                                }
+                                .frame(width: dayColumnWidth, height: totalGridHeight)
+                                .overlay(
+                                    HStack {
+                                        Spacer()
+                                        Rectangle()
+                                            .fill(Color.primary.opacity(0.06))
+                                            .frame(width: 0.5)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 96)
+        }
+    }
+
+    private func yPosition(for date: Date) -> CGFloat {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let minsFromStart = ((comps.hour ?? 9) - startHour) * 60 + (comps.minute ?? 0)
+        let clamped = max(0, min((endHour - startHour) * 60 - 20, minsFromStart))
+        return CGFloat(clamped) / 60.0 * hourHeight
+    }
+
+    private func categoryColor(_ category: ScheduleCategory) -> Color {
+        switch category {
+        case .work: return RainaTheme.primary
+        case .instant: return RainaTheme.sageGreen
+        case .life: return RainaTheme.warmAccent
+        case .priority: return Color(red: 0.76, green: 0.35, blue: 0.35)
+        }
+    }
+
+    private func dayHeaderLabel(_ date: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return "今天" }
+        if cal.isDateInTomorrow(date) { return "明天" }
+        if cal.isDateInYesterday(date) { return "昨天" }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "zh_CN")
+        fmt.dateFormat = "E"
+        return fmt.string(from: date)
+    }
+
+    private func shortMD(_ date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MM/dd"
+        return fmt.string(from: date)
+    }
+
+    private func hmString(_ date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        return fmt.string(from: date)
     }
 }

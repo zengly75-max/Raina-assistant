@@ -357,6 +357,9 @@ struct ContentView: View {
             Button("🎙️ 立刻语音记录热量") {
                 showVoiceSheet = true
             }
+            Button("✅ 已完成全部进食（今日不再问我）") {
+                coordinator.markTodayAllMealsDone()
+            }
             Button("稍后再记", role: .cancel) {}
         } message: {
             Text("目标是每天 \(coordinator.store.settings.dailyCalorieMin)-\(coordinator.store.settings.dailyCalorieMax) 大卡，大概说说吃了什么，我帮你估算并给出明天饮食微调建议～")
