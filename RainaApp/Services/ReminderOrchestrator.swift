@@ -80,7 +80,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     }
 
     private func registerNotificationCategories() {
-        let executeAction = UNNotificationAction(identifier: "ACTION_EXECUTE", title: "✅ 即刻执行", options: [.foreground])
+        let executeAction = UNNotificationAction(identifier: "ACTION_EXECUTE", title: "✅ 即刻执行", options: [])
         let snoozeAction = UNNotificationAction(identifier: "ACTION_SNOOZE", title: "⏰ 推迟 15 分钟", options: [])
         let reminderCategory = UNNotificationCategory(
             identifier: "RAINA_REMINDER",
@@ -89,7 +89,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             options: []
         )
 
-        let instantDoneAction = UNNotificationAction(identifier: "ACTION_INSTANT_DONE", title: "✅ 即刻完成", options: [.foreground])
+        let instantDoneAction = UNNotificationAction(identifier: "ACTION_INSTANT_DONE", title: "✅ 即刻完成", options: [])
         let instantCategory = UNNotificationCategory(
             identifier: "RAINA_INSTANT",
             actions: [instantDoneAction, snoozeAction],
@@ -97,7 +97,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             options: []
         )
 
-        let timedStartAction = UNNotificationAction(identifier: "ACTION_TIMED_START", title: "▶️ 开始计时", options: [.foreground])
+        let timedStartAction = UNNotificationAction(identifier: "ACTION_TIMED_START", title: "▶️ 开始计时", options: [])
         let timedStartCategory = UNNotificationCategory(
             identifier: "RAINA_TIMED_START",
             actions: [timedStartAction, snoozeAction],
@@ -105,9 +105,9 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             options: []
         )
 
-        let completeAction = UNNotificationAction(identifier: "ACTION_COMPLETE", title: "✅ 已完成", options: [.foreground])
-        let postponeEndAction = UNNotificationAction(identifier: "ACTION_POSTPONE_END", title: "⏰ 没完成，推迟 15 分钟", options: [.foreground])
-        let cancelPlanAction = UNNotificationAction(identifier: "ACTION_CANCEL_PLAN", title: "🗑️ 取消计划", options: [.destructive, .foreground])
+        let completeAction = UNNotificationAction(identifier: "ACTION_COMPLETE", title: "✅ 已完成", options: [])
+        let postponeEndAction = UNNotificationAction(identifier: "ACTION_POSTPONE_END", title: "⏰ 没完成，推迟 15 分钟", options: [])
+        let cancelPlanAction = UNNotificationAction(identifier: "ACTION_CANCEL_PLAN", title: "🗑️ 取消计划", options: [.destructive])
         let endCheckCategory = UNNotificationCategory(
             identifier: "RAINA_END_CHECK",
             actions: [completeAction, postponeEndAction, cancelPlanAction],
