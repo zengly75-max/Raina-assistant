@@ -125,21 +125,24 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             await scheduleEndCheckNotification(for: item, settings: settings, soundOverride: sound)
         }
 
+        // 默认所有新建/更新的日程全部静默同步苹果日历（桌面日历小组件实时同步，无需再次确认）
+        let syncedCalendarEventId = await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
+
         switch mode {
         case .appNotification:
             await scheduleLocalNotification(
                 identifier: "schedule-\(item.id.uuidString)",
                 title: "即将开始：\(item.title)",
                 body: leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，请提前准备。" : "现在开始！",
-                triggerDate: max(Date().addingTimeInterval(3), triggerDate),
+                triggerDate: max(Date().addingTimeInterval(2), triggerDate),
                 settings: settings,
                 soundOverride: sound,
-                timeSensitive: false
+                timeSensitive: true
             )
-            return item.appleCalendarEventId
+            return syncedCalendarEventId
 
         case .appleCalendar:
-            // 先立即安排本地高优通知（与 5 秒测试同通道，绝不被日历权限阻塞），再同步写入苹果日历
+            // 本地高优通知双保险，确保 100% 准时响铃弹窗
             await scheduleLocalNotification(
                 identifier: "schedule-\(item.id.uuidString)",
                 title: "⏰ 日程提醒：\(item.title)",
@@ -149,20 +152,19 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
                 soundOverride: sound,
                 timeSensitive: true
             )
-            return await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
+            return syncedCalendarEventId
 
         case .alarmTimer:
-            // 闹钟/计时器模式：使用 TimeSensitive 高优通知 + 若处于近期则提示快捷指令联动系统闹钟
             await scheduleLocalNotification(
                 identifier: "alarm-\(item.id.uuidString)",
                 title: "⏰ 闹钟提醒：\(item.title)",
                 body: leadMinutes > 0 ? "距离开始还有 \(leadMinutes) 分钟" : "时间到了！",
-                triggerDate: max(Date().addingTimeInterval(3), triggerDate),
+                triggerDate: max(Date().addingTimeInterval(2), triggerDate),
                 settings: settings,
                 soundOverride: sound,
                 timeSensitive: true
             )
-            return item.appleCalendarEventId
+            return syncedCalendarEventId
         }
     }
 
