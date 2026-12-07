@@ -18,6 +18,24 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(RainaTheme.primary)
 
+                    HStack {
+                        Text("苹果日历同步权限")
+                        Spacer()
+                        if coordinator.reminderOrchestrator.hasCalendarFullAccess {
+                            Text("✅ 已授权完全访问")
+                                .font(.caption)
+                                .foregroundStyle(RainaTheme.sageGreen)
+                        } else {
+                            Button("去开启完全访问") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(url)
+                                }
+                            }
+                            .font(.caption.bold())
+                            .foregroundStyle(RainaTheme.warmAccent)
+                        }
+                    }
+
                     Picker("默认提醒方式", selection: $store.settings.defaultReminderMode) {
                         ForEach(ReminderMode.allCases) { mode in
                             Text(mode.displayName).tag(mode)
@@ -173,7 +191,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v3.2 · 莫兰迪知性版")
+                        Text("v3.3 · 莫兰迪知性版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {

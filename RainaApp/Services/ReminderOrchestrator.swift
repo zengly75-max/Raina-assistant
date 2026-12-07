@@ -134,6 +134,11 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         notificationCenter.setNotificationCategories([reminderCategory, instantCategory, timedStartCategory, endCheckCategory])
     }
 
+    /// 检查是否拥有苹果日历完全访问权限
+    public var hasCalendarFullAccess: Bool {
+        EKEventStore.authorizationStatus(for: .event) == .fullAccess
+    }
+
     public func requestCalendarPermission() async -> Bool {
         do {
             return try await eventStore.requestFullAccessToEvents()
@@ -242,6 +247,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         notificationCenter.removePendingNotificationRequests(withIdentifiers: burstIds)
     }
 
+    /// 彻底清除该日程所有待发通知 + 锁屏/通知中心里已弹出未读的旧弹窗
     private func cancelPendingBurstNotifications(for id: UUID) {
         var ids = [
             "schedule-\(id.uuidString)",
@@ -252,6 +258,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             ids.append("schedule-\(id.uuidString)-burst-\(idx)")
         }
         notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: ids)
     }
 
     /// 同步完成状态到苹果日历（完成后在日历标题前加 ✅ 便于桌面小组件直观查看，取消完成则还原）

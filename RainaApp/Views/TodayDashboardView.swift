@@ -215,18 +215,24 @@ struct TodayDashboardView: View {
                                     .padding(.vertical, 1)
                                     .background((item.kind == .instant ? RainaTheme.sageGreen : RainaTheme.primary).opacity(0.15), in: Capsule())
                             }
-                            if item.kind == .instant {
+                            if item.isCompleted {
+                                if item.kind == .timedTask, let actualMins = item.actualDurationMinutes {
+                                    Text("✅ 已完成 · 实耗 \(actualMins)m（计划 \(item.plannedDurationMinutes)m）")
+                                        .font(.caption)
+                                        .foregroundStyle(RainaTheme.sageGreen)
+                                } else {
+                                    Text("✅ 已完成")
+                                        .font(.caption)
+                                        .foregroundStyle(RainaTheme.sageGreen)
+                                }
+                            } else if item.kind == .instant {
                                 Text("提醒时间 \(formatTime(item.startDate))")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                            } else if let actualMins = item.actualDurationMinutes {
-                                Text("\(formatTime(item.startDate))-\(formatTime(item.endDate)) · 实耗 \(actualMins)m（计划 \(item.plannedDurationMinutes)m）")
-                                    .font(.caption)
-                                    .foregroundStyle(.green)
                             } else if let startedAt = item.actualStartTime {
                                 Text("进行中（\(formatTime(startedAt)) 开始）· 计划 \(item.plannedDurationMinutes)m")
                                     .font(.caption)
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(RainaTheme.warmAccent)
                             } else {
                                 Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))（计划 \(item.plannedDurationMinutes)m）")
                                     .font(.caption)

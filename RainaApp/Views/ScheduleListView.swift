@@ -152,8 +152,21 @@ struct ScheduleListView: View {
 
                 Button {
                     Task {
+                        if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: -1800, newStartDate: nil) {
+                            _ = await coordinator.reminderOrchestrator.scheduleReminder(for: updated, settings: coordinator.store.settings)
+                            coordinator.showToast("⏪ 已将「\(updated.title)」提前 30 分钟，并同步日历", durationSeconds: 5.0)
+                        }
+                    }
+                } label: {
+                    Label("提前30分", systemImage: "backward.fill")
+                }
+                .tint(RainaTheme.primary)
+
+                Button {
+                    Task {
                         if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: 1800, newStartDate: nil) {
                             _ = await coordinator.reminderOrchestrator.scheduleReminder(for: updated, settings: coordinator.store.settings)
+                            coordinator.showToast("⏰ 已将「\(updated.title)」推迟 30 分钟，并同步日历", durationSeconds: 5.0)
                         }
                     }
                 } label: {

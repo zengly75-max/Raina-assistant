@@ -220,14 +220,18 @@ struct ContentView: View {
                             .onEnded { _ in
                                 guard isHoldingToSpeak else { return }
                                 isHoldingToSpeak = false
-                                let spoken = coordinator.speechRecognizer.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-                                coordinator.speechRecognizer.stopRecording()
                                 SoundAndHapticManager.shared.triggerLightHaptic()
-                                if !spoken.isEmpty {
-                                    editableVoiceDraft = spoken
-                                    showEditableConfirmBar = true
-                                } else {
-                                    showVoiceSheet = true
+                                // 延迟 0.35 秒等系统把最后一个字识别完再停录，绝不丢尾字
+                                Task { @MainActor in
+                                    try? await Task.sleep(nanoseconds: 350_000_000)
+                                    let spoken = coordinator.speechRecognizer.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    coordinator.speechRecognizer.stopRecording()
+                                    if !spoken.isEmpty {
+                                        editableVoiceDraft = spoken
+                                        showEditableConfirmBar = true
+                                    } else {
+                                        coordinator.showToast("未识别到语音，请按住稍久一点再说话，或点右侧键盘图标输入", durationSeconds: 5.0)
+                                    }
                                 }
                             }
                     )

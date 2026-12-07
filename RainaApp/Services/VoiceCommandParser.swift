@@ -86,6 +86,14 @@ public enum VoiceCommandParser {
             return .deleteSchedule(keyword: keyword)
         }
 
+        // 支持语音“提前30分钟 / 提前到2点”
+        if text.contains("提前") && !text.contains("默认") && !text.contains("设置") && !text.contains("提醒时长") {
+            let advanceSecs = ChineseTimeParser.parseDurationSeconds(from: text)
+            let newDate = advanceSecs == nil ? ChineseTimeParser.parseDateTime(from: text, referenceDate: referenceDate, calendar: calendar)?.date : nil
+            let keyword = extractPostponeKeyword(from: text.replacingOccurrences(of: "提前", with: "推迟"))
+            return .postponeSchedule(keyword: keyword.isEmpty ? text : keyword, delaySeconds: advanceSecs.map { -$0 }, newDate: newDate)
+        }
+
         let postponeTriggers = ["推迟", "延后", "顺延", "延迟", "晚点", "晚了", "往后挪", "后延"]
         if postponeTriggers.contains(where: { text.contains($0) }) {
             let delay = ChineseTimeParser.parseDurationSeconds(from: text)

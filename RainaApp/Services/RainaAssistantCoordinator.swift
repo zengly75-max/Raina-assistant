@@ -259,7 +259,7 @@ public final class RainaAssistantCoordinator {
 
         case .postponeSchedule(let keyword, let delaySeconds, let newDate):
             guard let target = scheduleManager.findSchedule(matching: keyword, fullText: text) else {
-                assistantFeedback = "没有找到可推迟的待办日程。"
+                assistantFeedback = "没有找到可调整时间的待办日程。"
                 return
             }
             if let updated = scheduleManager.postponeSchedule(id: target.id, delaySeconds: delaySeconds, newStartDate: newDate) {
@@ -272,7 +272,8 @@ public final class RainaAssistantCoordinator {
                 }
                 let fmt = DateFormatter()
                 fmt.dateFormat = "MM-dd HH:mm"
-                assistantFeedback = "已将「\(updated.title)」推迟到 \(fmt.string(from: updated.startDate))。"
+                let verb = (delaySeconds ?? 1) < 0 ? "提前" : "推迟"
+                assistantFeedback = "✅ 已将「\(updated.title)」\(verb)到 \(fmt.string(from: updated.startDate))，并同步苹果日历。"
             }
 
         case .editSchedule(let keyword, let newTitle, let newDate, let newDurationSeconds):
@@ -358,17 +359,18 @@ public final class RainaAssistantCoordinator {
         assistantFeedback = "▶️ 「\(store.schedules[idx].title)」已于 \(fmt.string(from: Date())) 开始计时，加油！"
     }
 
-    /// 切换日程完成状态，并同步更新苹果日历标题（桌面日历小组件直观显示 ✅），计时任务自动记录实际完成时间
+    /// 切换日程完成状态：清除锁屏未读旧提醒、同步苹果日历打勾 ✅，并弹出 5 秒完成反馈
     @MainActor
     public func toggleScheduleComplete(id: UUID) async {
         scheduleManager.toggleComplete(id: id)
         if let idx = store.schedules.firstIndex(where: { $0.id == id }) {
+            let now = Date()
             if store.schedules[idx].isCompleted {
                 if store.schedules[idx].kind == .timedTask {
                     if store.schedules[idx].actualStartTime == nil {
-                        store.schedules[idx].actualStartTime = store.schedules[idx].startDate
+                        store.schedules[idx].actualStartTime = min(store.schedules[idx].startDate, now)
                     }
-                    store.schedules[idx].actualEndTime = Date()
+                    store.schedules[idx].actualEndTime = now
                     store.saveSchedules()
                 }
             } else {
@@ -379,9 +381,10 @@ public final class RainaAssistantCoordinator {
             await reminderOrchestrator.syncCompletionToAppleCalendar(item: updated)
             if !updated.isCompleted {
                 _ = await reminderOrchestrator.scheduleReminder(for: updated, settings: store.settings)
-                showToast("已恢复未完成：「\(updated.title)」")
+                showToast("已恢复未完成：「\(updated.title)」", durationSeconds: 5.0)
             } else {
-                showToast("✅ 已完成「\(updated.title)」，桌面日历已同步打勾")
+                let calNote = reminderOrchestrator.hasCalendarFullAccess ? "，日历已同步 ✅" : ""
+                showToast("✅ 已完成「\(updated.title)」\(calNote)", durationSeconds: 5.0)
             }
         }
     }
@@ -447,7 +450,10 @@ public final class RainaAssistantCoordinator {
             let fmt = DateFormatter()
             fmt.dateFormat = "HH:mm"
             let summary = items.map { "「\($0.title)」(\(fmt.string(from: $0.startDate)))" }.joined(separator: "、")
-            assistantFeedback = "✅ 已离线创建 \(addedCount) 条日程：\(summary)，并已安排准时响铃提醒。"
+            let calTip = reminderOrchestrator.hasCalendarFullAccess
+                ? "📅 已同步苹果日历"
+                : "⚠️ 未开启日历完全访问，请去 iPhone 设置→Raina→日历选「完全访问」"
+            assistantFeedback = "✅ 已创建 \(addedCount) 条日程：\(summary)\n\(calTip)"
         } else if pendingConflict != nil {
             assistantFeedback = "检测到日程时间重叠，请在弹窗中选择调整时间或保留并行日程。"
         }
