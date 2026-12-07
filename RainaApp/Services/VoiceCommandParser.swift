@@ -189,6 +189,7 @@ public enum VoiceCommandParser {
                 kind: kind,
                 category: category,
                 recurrence: recurrence,
+                reminderModeOverride: category == .priority ? .alarmTimer : nil,
                 leadMinutesOverride: parsedTime.isRelativeCountdown ? 0 : nil
             )
             results.append(item)
@@ -240,7 +241,8 @@ public enum VoiceCommandParser {
     /// 智能识别日程分类（用于苹果日历自动分色）
     public static func inferCategory(from rawSegment: String, title: String, kind: ScheduleKind) -> ScheduleCategory {
         let combined = "\(rawSegment) \(title)"
-        if combined.contains("重要") || combined.contains("紧急") || combined.contains("截止") || combined.contains("答辩") || combined.contains("面试") {
+        let urgentKeywords = ["重要", "紧急", "必须", "千万", "截止", "答辩", "面试", "飞机", "高铁", "火车", "航班", "闹钟"]
+        if urgentKeywords.contains(where: { combined.contains($0) }) {
             return .priority
         }
         if kind == .instant {

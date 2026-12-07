@@ -86,13 +86,27 @@ public enum ChineseTimeParser {
             let minStr = cnTimeMatch.groups[3]
 
             if var parsedHour = parseChineseOrArabicNumber(hourStr) {
-                // 时段修正
+                // 时段修正与 12 小时制智能上下文推断
                 if (period == "下午" || period == "傍晚" || period == "晚上" || period == "今晚") && parsedHour < 12 {
                     parsedHour += 12
                 } else if period == "中午" && parsedHour < 11 {
                     parsedHour += 12
                 } else if period == "凌晨" && parsedHour == 12 {
                     parsedHour = 0
+                } else if period.isEmpty && (1...11).contains(parsedHour) {
+                    // 未明确说上午/下午/晚上时的 12H 口述智能推断：
+                    // 1) 1点~6点默认指下午 13:00~18:00（极少凌晨1~6点安排常规日程）
+                    if (1...6).contains(parsedHour) {
+                        parsedHour += 12
+                    } else if calendar.isDate(targetDay, inSameDayAs: referenceDate) {
+                        // 2) 如果是今天（如当前已 19:50，口述“9点”），上午 9 点已过而 21 点未到，自动推断为 21:00
+                        let curHour = calendar.component(.hour, from: referenceDate)
+                        let curMin = calendar.component(.minute, from: referenceDate)
+                        let alreadyPassed = (parsedHour < curHour) || (parsedHour == curHour && minute <= curMin)
+                        if alreadyPassed && (parsedHour + 12) <= 23 {
+                            parsedHour += 12
+                        }
+                    }
                 }
                 if (0...23).contains(parsedHour) {
                     hour = parsedHour

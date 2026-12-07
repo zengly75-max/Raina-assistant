@@ -252,7 +252,40 @@ struct ContentView: View {
             .animation(.spring(response: 0.28, dampingFraction: 0.85), value: showEditableConfirmBar)
             .zIndex(20)
             }
+
+            // 全局顶部灵动反馈横幅（每次语音执行、设置保存、日程变更均有清晰即时确认）
+            if let toast = coordinator.toastMessage {
+                VStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(RainaTheme.sageGreen)
+                        Text(toast)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18)
+                            .stroke(RainaTheme.primary.opacity(0.35), lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.14), radius: 12, x: 0, y: 4)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .onTapGesture {
+                        coordinator.toastMessage = nil
+                    }
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(50)
+            }
         }
+        .animation(.spring(response: 0.32, dampingFraction: 0.85), value: coordinator.toastMessage)
         .sheet(isPresented: $showVoiceSheet) {
             VoiceAssistantSheet()
         }

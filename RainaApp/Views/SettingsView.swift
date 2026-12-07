@@ -36,6 +36,23 @@ struct SettingsView: View {
                     }
 
                     Toggle("手机静音时自动改为震动提醒", isOn: $store.settings.autoVibrateWhenSilent)
+
+                    if store.settings.autoVibrateWhenSilent {
+                        HStack {
+                            Text("静音连续震动次数")
+                            Spacer()
+                            TextField("4", value: $store.settings.silentVibrationCount, format: .number)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 60)
+                                .textFieldStyle(.roundedBorder)
+                            Button("试震") {
+                                SoundAndHapticManager.shared.triggerVibration(times: store.settings.silentVibrationCount)
+                            }
+                            .buttonStyle(.bordered)
+                            .font(.caption)
+                        }
+                    }
                 }
 
                 Section("作息默认提前提醒时长（自由输入分钟）") {
@@ -156,7 +173,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v2.9 · 莫兰迪知性版")
+                        Text("v3.0 · 莫兰迪知性版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
@@ -183,6 +200,7 @@ struct SettingsView: View {
             }
             .onChange(of: store.settings) { _, _ in
                 store.saveSettings()
+                coordinator.showToast("✅ 设置已保存生效", durationSeconds: 2.0)
                 Task { await coordinator.refreshDailyProactiveSchedules() }
             }
             .confirmationDialog("确认清空全部本地日程、饮食、睡眠和设置？此操作不可恢复。", isPresented: $showWipeConfirm, titleVisibility: .visible) {

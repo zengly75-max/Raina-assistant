@@ -14,14 +14,14 @@ public final class SoundAndHapticManager {
         return !settings.soundEnabled || effectiveSound == .muted
     }
 
-    /// 播放提醒（自动适配静音震动）
+    /// 播放提醒（自动适配静音多次连续震动）
     public func playReminderFeedback(settings: AppSettings, overrideSound: SoundOption? = nil) {
         let effectiveSound = overrideSound ?? settings.selectedSound
         let shouldMute = isDeviceOutputMutedOrSilent(settings: settings, overrideSound: overrideSound)
 
         if shouldMute || !settings.soundEnabled || effectiveSound == .muted {
             if settings.autoVibrateWhenSilent {
-                triggerVibration()
+                triggerVibration(times: max(1, settings.silentVibrationCount))
             }
             return
         }
@@ -37,15 +37,20 @@ public final class SoundAndHapticManager {
         if let soundID = option.systemSoundID {
             AudioServicesPlaySystemSound(soundID)
         } else {
-            triggerVibration()
+            triggerVibration(times: 3)
         }
     }
 
-    public func triggerVibration() {
-        AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-        let generator = UINotificationFeedbackGenerator()
-        generator.prepare()
-        generator.notificationOccurred(.warning)
+    public func triggerVibration(times: Int = 3) {
+        let count = min(10, max(1, times))
+        for i in 0..<count {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.55) {
+                AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+                let generator = UINotificationFeedbackGenerator()
+                generator.prepare()
+                generator.notificationOccurred(.warning)
+            }
+        }
     }
 
     public func triggerLightHaptic() {

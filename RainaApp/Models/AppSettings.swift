@@ -8,6 +8,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var selectedSound: SoundOption = .defaultChime
     /// 手机处于静音状态时自动改为震动提醒
     public var autoVibrateWhenSilent: Bool = true
+    /// 静音模式连续震动次数（默认连震 4 次，可自由设置 1~10 次）
+    public var silentVibrationCount: Int = 4
 
     // MARK: - 工作日 / 周末默认提前提醒时长（分钟）
     public var weekdayLeadMinutes: Int = 15

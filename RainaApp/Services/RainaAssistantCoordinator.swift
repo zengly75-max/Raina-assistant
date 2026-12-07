@@ -23,8 +23,36 @@ public final class RainaAssistantCoordinator {
     public var pendingConflict: PendingScheduleConflictResolution?
     private var conflictQueue: [PendingScheduleConflictResolution] = []
 
-    /// 语音/操作反馈消息
-    public var assistantFeedback: String = "你好，我是 Raina。所有语音、日程与健康数据均在本地离线处理。"
+    /// 语音/操作反馈消息（更新时自动触发顶部灵动反馈横幅）
+    public var assistantFeedback: String = "你好，我是 Raina。所有语音、日程与健康数据均在本地离线处理。" {
+        didSet {
+            if assistantFeedback != oldValue && !assistantFeedback.isEmpty {
+                let msg = assistantFeedback
+                Task { @MainActor [weak self] in
+                    self?.showToast(msg, durationSeconds: 6.0)
+                }
+            }
+        }
+    }
+    /// 全局顶部灵动反馈横幅文本
+    public var toastMessage: String?
+    private var toastHideTask: Task<Void, Never>?
+
+    @MainActor
+    public func showToast(_ message: String, durationSeconds: Double = 6.0) {
+        toastMessage = message
+        SoundAndHapticManager.shared.triggerLightHaptic()
+        toastHideTask?.cancel()
+        toastHideTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(durationSeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                if self?.toastMessage == message {
+                    self?.toastMessage = nil
+                }
+            }
+        }
+    }
     /// 是否弹出每日晨间睡眠问候与进食起点确认弹窗
     public var shouldShowMorningGreetingModal: Bool = false
     /// 是否弹出下班后语音记热量引导弹窗
@@ -50,7 +78,8 @@ public final class RainaAssistantCoordinator {
             guard let self else { return }
             if identifier.hasPrefix("schedule-") || identifier.hasPrefix("alarm-") {
                 let prefix = identifier.hasPrefix("schedule-") ? "schedule-" : "alarm-"
-                let uuidStr = String(identifier.dropFirst(prefix.count))
+                let rawTail = String(identifier.dropFirst(prefix.count))
+                let uuidStr = rawTail.components(separatedBy: "-burst-").first ?? rawTail
                 guard let uuid = UUID(uuidString: uuidStr),
                       let item = self.store.schedules.first(where: { $0.id == uuid }) else { return }
                 Task { @MainActor in
@@ -345,6 +374,9 @@ public final class RainaAssistantCoordinator {
             await reminderOrchestrator.syncCompletionToAppleCalendar(item: updated)
             if !updated.isCompleted {
                 _ = await reminderOrchestrator.scheduleReminder(for: updated, settings: store.settings)
+                showToast("已恢复未完成：「\(updated.title)」")
+            } else {
+                showToast("✅ 已完成「\(updated.title)」，桌面日历已同步打勾")
             }
         }
     }

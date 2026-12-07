@@ -158,26 +158,65 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
         // 默认所有新建/更新的日程全部静默同步苹果日历（桌面日历小组件实时同步，无需再次确认）
         let syncedCalendarEventId = await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
+        let isUrgentAlarm = (item.category == .priority || mode == .alarmTimer)
         let notifCategory = item.kind == .instant ? "RAINA_INSTANT" : "RAINA_TIMED_START"
-        let notifTitle = item.kind == .instant ? "⚡ 提醒：\(item.title)" : "⏱️ 准备开始：\(item.title)"
+        let notifTitle = isUrgentAlarm
+            ? "🚨 紧急闹钟：\(item.title)"
+            : (item.kind == .instant ? "⚡ 提醒：\(item.title)" : "⏱️ 准备开始：\(item.title)")
         let notifBody = item.kind == .instant
-            ? "点开或长按可「即刻完成」或推迟。"
-            : (leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，点开可「开始计时」或推迟。" : "时间到啦，点开可「开始计时」或推迟。")
+            ? "长按可直接「即刻完成」或输入分钟推迟。"
+            : (leadMinutes > 0 ? "还有 \(leadMinutes) 分钟开始，长按可「开始计时」或自定义推迟。" : "时间到啦，长按可「开始计时」或自定义推迟。")
 
-        switch mode {
-        case .appNotification, .appleCalendar, .alarmTimer:
+        let baseTrigger = max(Date().addingTimeInterval(2), triggerDate)
+
+        // 先清理旧的连环提醒，避免重复
+        cancelPendingBurstNotifications(for: item.id)
+
+        if isUrgentAlarm {
+            // 紧急事项/闹钟模式：1 分钟内连环 4 波强响铃/强震动提醒（0s, +12s, +24s, +36s）
+            let burstOffsets: [TimeInterval] = [0, 12, 24, 36]
+            for (idx, offset) in burstOffsets.enumerated() {
+                let id = idx == 0 ? "schedule-\(item.id.uuidString)" : "schedule-\(item.id.uuidString)-burst-\(idx)"
+                await scheduleLocalNotification(
+                    identifier: id,
+                    title: idx == 0 ? notifTitle : "🚨 再次提醒(\(idx + 1)/4)：\(item.title)",
+                    body: notifBody,
+                    triggerDate: baseTrigger.addingTimeInterval(offset),
+                    settings: settings,
+                    soundOverride: sound,
+                    timeSensitive: true,
+                    categoryIdentifier: notifCategory
+                )
+            }
+        } else {
             await scheduleLocalNotification(
                 identifier: "schedule-\(item.id.uuidString)",
                 title: notifTitle,
                 body: notifBody,
-                triggerDate: max(Date().addingTimeInterval(2), triggerDate),
+                triggerDate: baseTrigger,
                 settings: settings,
                 soundOverride: sound,
                 timeSensitive: true,
                 categoryIdentifier: notifCategory
             )
-            return syncedCalendarEventId
+            // 如果用户设置了静音多次震动（>=2次），在 +6 秒补发一次二次轻震动确保不漏看
+            if settings.autoVibrateWhenSilent && settings.silentVibrationCount >= 2 {
+                let extraCount = min(3, settings.silentVibrationCount - 1)
+                for idx in 1...extraCount {
+                    await scheduleLocalNotification(
+                        identifier: "schedule-\(item.id.uuidString)-burst-\(idx)",
+                        title: notifTitle,
+                        body: "（持续提醒 \(idx + 1)）\(notifBody)",
+                        triggerDate: baseTrigger.addingTimeInterval(TimeInterval(idx * 6)),
+                        settings: settings,
+                        soundOverride: sound,
+                        timeSensitive: true,
+                        categoryIdentifier: notifCategory
+                    )
+                }
+            }
         }
+        return syncedCalendarEventId
     }
 
     /// 安排日程结束时间的主动确认弹窗通知
@@ -196,11 +235,22 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         try? await notificationCenter.add(request)
     }
 
+    private func cancelPendingBurstNotifications(for id: UUID) {
+        var ids = [
+            "schedule-\(id.uuidString)",
+            "alarm-\(id.uuidString)",
+            "end-check-\(id.uuidString)"
+        ]
+        for idx in 1...5 {
+            ids.append("schedule-\(id.uuidString)-burst-\(idx)")
+        }
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
+    }
+
     /// 同步完成状态到苹果日历（完成后在日历标题前加 ✅ 便于桌面小组件直观查看，取消完成则还原）
     public func syncCompletionToAppleCalendar(item: ScheduleItem) async {
         if item.isCompleted {
-            let ids = ["schedule-\(item.id.uuidString)", "alarm-\(item.id.uuidString)", "end-check-\(item.id.uuidString)"]
-            notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
+            cancelPendingBurstNotifications(for: item.id)
         }
         guard let eventId = item.appleCalendarEventId,
               let event = eventStore.event(withIdentifier: eventId) else {
@@ -215,8 +265,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     }
 
     public func cancelScheduleReminder(for item: ScheduleItem) {
-        let ids = ["schedule-\(item.id.uuidString)", "alarm-\(item.id.uuidString)", "end-check-\(item.id.uuidString)"]
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
+        cancelPendingBurstNotifications(for: item.id)
 
         if let eventId = item.appleCalendarEventId,
            let event = eventStore.event(withIdentifier: eventId) {
