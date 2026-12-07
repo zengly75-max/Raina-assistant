@@ -29,15 +29,15 @@ struct TodayDashboardView: View {
                             }
                             Divider()
                             ForEach(RainaTheme.allPalettes) { p in
-                                Button("\(p.id + 1). \(p.name)") {
+                                Button("\(p.mascot) \(p.id + 1). \(p.name)") {
                                     coordinator.store.settings.manualThemeIndex = p.id
                                     RainaTheme.manualOverrideIndex = p.id
                                     coordinator.store.saveSettings()
-                                    coordinator.showToast("🎨 已切换皮肤：\(p.name)", durationSeconds: 4.0)
+                                    coordinator.showToast("\(p.mascot) 已切换皮肤：\(p.name)", durationSeconds: 4.0)
                                 }
                             }
                         } label: {
-                            Text("🎨 \(RainaTheme.todayPalette.name) ▾")
+                            Text("\(RainaTheme.todayPalette.mascot) \(RainaTheme.todayPalette.name) ▾")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(RainaTheme.primary)
                         }
@@ -72,6 +72,7 @@ struct TodayDashboardView: View {
                 .padding()
                 .padding(.bottom, 76)
             }
+            .background(RainaTheme.pageBackgroundGradient.ignoresSafeArea())
             .navigationTitle("Raina 今日")
             .sheet(item: $editingScheduleItem) { item in
                 ScheduleEditorSheet(initialItem: item) { updated in
@@ -107,10 +108,19 @@ struct TodayDashboardView: View {
 
     private var dailyAlmanacCard: some View {
         let info = ChineseAlmanacHelper.info(for: Date())
+        let palette = RainaTheme.todayPalette
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(palette.mascot)
+                    .font(.system(size: 28))
+                    .frame(width: 44, height: 44)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(RainaTheme.primary.opacity(0.22), lineWidth: 1)
+                    )
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Text(info.solarDateText)
                             .font(.headline.bold())
                             .foregroundStyle(.primary)
@@ -125,12 +135,12 @@ struct TodayDashboardView: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(info.solarTermText)
-                        .font(.caption.weight(.medium))
+                        .font(.caption2.weight(.medium))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(RainaTheme.primary.opacity(0.14), in: Capsule())
                         .foregroundStyle(RainaTheme.primary)
-                    Text("黄历 · \(info.jianChuName)")
+                    Text("\(palette.sticker) 黄历·\(info.jianChuName)")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -238,7 +248,14 @@ struct TodayDashboardView: View {
         let curHour = Calendar.current.component(.hour, from: Date())
         return HStack {
             VStack(alignment: .leading, spacing: 4) {
-                if curHour < 18 && todayWorkOff == nil {
+                if curHour < 8 && todayWorkOff == nil {
+                    Label("深夜好梦时光 🌙", systemImage: "moon.zzz.fill")
+                        .font(.headline)
+                        .foregroundStyle(RainaTheme.primary)
+                    Text("夜深啦宝贝，早点放下手机好好睡觉，天亮后再开启元气一天～")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if curHour < 18 && todayWorkOff == nil {
                     Label("努力搬砖中 🧱", systemImage: "cup.and.saucer.fill")
                         .font(.headline)
                     Text("认真工作的宝贝最棒啦，记得多喝温水，18 点后再来看下班～")
@@ -259,7 +276,10 @@ struct TodayDashboardView: View {
                 }
             }
             Spacer()
-            if curHour < 18 && todayWorkOff == nil {
+            if curHour < 8 && todayWorkOff == nil {
+                Text(RainaTheme.todayPalette.mascot)
+                    .font(.title2)
+            } else if curHour < 18 && todayWorkOff == nil {
                 Button("喝水打卡 💧") {
                     SoundAndHapticManager.shared.triggerLightHaptic()
                 }

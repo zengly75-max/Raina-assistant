@@ -10,21 +10,21 @@ struct SettingsView: View {
 
         NavigationStack {
             Form {
-                Section("🎨 界面皮肤（16 套莫兰迪 · 每日自动轮换或手动切换）") {
+                Section("🎨 卡通手账皮肤（16 套高级奶油色 · 自动轮换或手动切换）") {
                     Picker("当前主题皮肤", selection: $store.settings.manualThemeIndex) {
                         Text("✨ 自动每日轮换（16天不重复）").tag(Int?.none)
                         ForEach(RainaTheme.allPalettes) { p in
-                            Text("\(p.id + 1). \(p.name)").tag(Int?.some(p.id))
+                            Text("\(p.mascot) \(p.id + 1). \(p.name)").tag(Int?.some(p.id))
                         }
                     }
                     .onChange(of: store.settings.manualThemeIndex) { _, newIdx in
                         RainaTheme.manualOverrideIndex = newIdx
                         store.saveSettings()
-                        let name = RainaTheme.todayPalette.name
-                        coordinator.showToast("🎨 已切换皮肤：\(name)", durationSeconds: 4.0)
+                        let p = RainaTheme.todayPalette
+                        coordinator.showToast("\(p.mascot) 已切换皮肤：\(p.name)", durationSeconds: 4.0)
                     }
 
-                    // 16 色莫兰迪一键点选色板
+                    // 16 套高级卡通萌宠一键点选色板
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(RainaTheme.allPalettes) { p in
@@ -35,14 +35,18 @@ struct SettingsView: View {
                                     store.saveSettings()
                                 } label: {
                                     VStack(spacing: 4) {
-                                        Circle()
-                                            .fill(p.primary)
-                                            .frame(width: 28, height: 28)
-                                            .overlay(
-                                                Circle()
-                                                    .stroke(isCurrent ? Color.primary : Color.clear, lineWidth: 2)
-                                                    .padding(-3)
-                                            )
+                                        ZStack {
+                                            Circle()
+                                                .fill(p.primary.opacity(0.22))
+                                                .frame(width: 34, height: 34)
+                                            Text(p.mascot)
+                                                .font(.system(size: 18))
+                                        }
+                                        .overlay(
+                                            Circle()
+                                                .stroke(isCurrent ? p.primary : Color.clear, lineWidth: 2)
+                                                .padding(-2)
+                                        )
                                         Text(p.name)
                                             .font(.system(size: 10))
                                             .foregroundStyle(isCurrent ? p.primary : .secondary)
@@ -263,7 +267,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v4.8 · 完成状态与闹钟图标精准版")
+                        Text("v5.0 · 16套高级卡通手账版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
