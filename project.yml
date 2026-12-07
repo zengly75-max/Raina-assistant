@@ -31,6 +31,10 @@ targets:
         CFBundleShortVersionString: "1.0.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: com.raina.assistant.ios
+            CFBundleURLSchemes:
+              - raina
         NSMicrophoneUsageDescription: "Raina 需要使用麦克风进行全离线语音指令输入，语音仅在本地处理。"
         NSSpeechRecognitionUsageDescription: "Raina 使用设备端离线语音识别来解析您的日程、饮食与设置指令。"
         NSCalendarsUsageDescription: "Raina 可根据您的选择将日程同步至苹果日历并触发日历通知。"

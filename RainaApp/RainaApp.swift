@@ -11,6 +11,9 @@ struct RainaApp: App {
                 .task {
                     await coordinator.onAppAppear()
                 }
+                .onOpenURL { url in
+                    coordinator.handleIncomingURL(url)
+                }
         }
     }
 }

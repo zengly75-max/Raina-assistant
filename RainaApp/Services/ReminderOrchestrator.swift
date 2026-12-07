@@ -8,6 +8,9 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     private let eventStore = EKEventStore()
     private let notificationCenter = UNUserNotificationCenter.current()
 
+    /// 点击系统通知后的回调（直接自动打开对应 App 内大弹窗，不用手动找）
+    public var onNotificationTapped: ((String) -> Void)?
+
     public override init() {
         super.init()
         notificationCenter.delegate = self
@@ -38,6 +41,11 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 15 * 60, repeats: false)
             let req = UNNotificationRequest(identifier: "snooze-\(UUID().uuidString)", content: content, trigger: trigger)
             center.add(req)
+        } else {
+            let id = response.notification.request.identifier
+            DispatchQueue.main.async { [weak self] in
+                self?.onNotificationTapped?(id)
+            }
         }
         completionHandler()
     }
@@ -162,8 +170,21 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
     // MARK: - 主动消息调度（需求3、5、6）
 
-    /// 安排每日固定主动消息（工作日21/22/23点问下班 + 每日23点男友风晚报）
+    /// 安排每日固定主动系统弹窗（每日晨间问候 + 工作日21/22/23点问下班 + 每日23点男友风晚报）
     public func scheduleDailyProactiveMessages(settings: AppSettings, reportText: String) async {
+        // 0. 每天早上主动系统弹窗：晨间问候 + 确认进食起点（每天都弹，不分周末）
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: ["proactive-morning-greeting"])
+        if settings.enableWakeupMealAsk {
+            await scheduleDailyRepeatingNotification(
+                identifier: "proactive-morning-greeting",
+                title: "☀️ 早安宝贝，起床了吗？",
+                body: "点我看看昨晚睡眠问候，并确认今天的进食起点，我帮你算好 8 小时进食窗～",
+                hour: settings.morningGreetingHour,
+                minute: settings.morningGreetingMinute,
+                settings: settings
+            )
+        }
+
         // 1. 仅工作日（周一~周五）21:00 / 22:00 / 23:00 询问下班，周末绝不打扰
         let workOffIds = (2...6).flatMap { wd in [21, 22, 23].map { "proactive-workoff-\(wd)-\($0)" } }
         notificationCenter.removePendingNotificationRequests(withIdentifiers: workOffIds)
@@ -357,6 +378,8 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
+        content.categoryIdentifier = "RAINA_REMINDER"
+        content.interruptionLevel = .timeSensitive
         let isMuted = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings)
         content.sound = isMuted ? nil : .default
 

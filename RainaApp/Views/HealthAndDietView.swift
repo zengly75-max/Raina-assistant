@@ -3,6 +3,12 @@ import SwiftUI
 struct HealthAndDietView: View {
     @Environment(RainaAssistantCoordinator.self) private var coordinator
     @State private var showMealSheet = false
+    @State private var showSleepSheet = false
+    @State private var sleepBedTime = Calendar.current.date(bySettingHour: 23, minute: 30, second: 0, of: Date()) ?? Date()
+    @State private var sleepWakeTime = Calendar.current.date(bySettingHour: 7, minute: 30, second: 0, of: Date()) ?? Date()
+    @State private var sleepDeepMinutes = 90
+    @State private var sleepLightMinutes = 280
+    @State private var sleepRemMinutes = 80
     @State private var selectedMealType: MealType = .breakfast
     @State private var foodText = ""
     @State private var mealTime = Date()
@@ -13,12 +19,18 @@ struct HealthAndDietView: View {
                 // 1. 苹果健康睡眠区块（需求4）
                 Section {
                     if coordinator.store.sleepSummaries.isEmpty {
-                        HStack {
-                            Text("尚未同步到苹果健康睡眠记录")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("免费个人证书受苹果限制无法直接读健康，可用「快捷指令」自动化传给 raina://sleep，或手动录入：")
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Spacer()
-                            Button("立即同步") {
-                                Task { await coordinator.syncHealthSleepData() }
+                            HStack {
+                                Button("手动录入睡眠") { showSleepSheet = true }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(.indigo)
+                                Spacer()
+                                Button("尝试同步健康") {
+                                    Task { await coordinator.syncHealthSleepData() }
+                                }
                             }
                         }
                     } else {
@@ -46,12 +58,10 @@ struct HealthAndDietView: View {
                     }
                 } header: {
                     HStack {
-                        Text("苹果健康睡眠（纯本地留存）")
+                        Text("睡眠记录（纯本地留存）")
                         Spacer()
-                        Button("刷新") {
-                            Task { await coordinator.syncHealthSleepData() }
-                        }
-                        .font(.caption)
+                        Button("录入") { showSleepSheet = true }
+                            .font(.caption)
                     }
                 }
 
@@ -148,6 +158,66 @@ struct HealthAndDietView: View {
                 }
             }
             .navigationTitle("健康与饮食")
+            .sheet(isPresented: $showSleepSheet) {
+                NavigationStack {
+                    Form {
+                        DatePicker("入睡时间", selection: $sleepBedTime, displayedComponents: .hourAndMinute)
+                        DatePicker("起床时间", selection: $sleepWakeTime, displayedComponents: .hourAndMinute)
+                        HStack {
+                            Text("深睡（分钟）")
+                            Spacer()
+                            TextField("90", value: $sleepDeepMinutes, format: .number)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 72)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        HStack {
+                            Text("浅睡（分钟）")
+                            Spacer()
+                            TextField("280", value: $sleepLightMinutes, format: .number)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 72)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                        HStack {
+                            Text("REM（分钟）")
+                            Spacer()
+                            TextField("80", value: $sleepRemMinutes, format: .number)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 72)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                    }
+                    .navigationTitle("记录今日睡眠")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("保存") {
+                                let today = Calendar.current.startOfDay(for: Date())
+                                let summary = SleepSummary(
+                                    date: today,
+                                    bedTime: sleepBedTime,
+                                    wakeTime: sleepWakeTime,
+                                    deepSleepMinutes: max(0, sleepDeepMinutes),
+                                    lightSleepMinutes: max(0, sleepLightMinutes),
+                                    remSleepMinutes: max(0, sleepRemMinutes)
+                                )
+                                coordinator.store.sleepSummaries.removeAll { Calendar.current.isDate($0.date, inSameDayAs: today) }
+                                coordinator.store.sleepSummaries.insert(summary, at: 0)
+                                coordinator.store.saveSleepSummaries()
+                                showSleepSheet = false
+                                coordinator.shouldShowMorningGreetingModal = true
+                            }
+                        }
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("取消") { showSleepSheet = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium])
+            }
             .sheet(isPresented: $showMealSheet) {
                 NavigationStack {
                     Form {

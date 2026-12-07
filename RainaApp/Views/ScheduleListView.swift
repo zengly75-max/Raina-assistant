@@ -168,7 +168,15 @@ private struct ScheduleEditorSheet: View {
 
                     Toggle("自定义提前提醒时长", isOn: $useCustomLead)
                     if useCustomLead {
-                        Stepper("提前 \(customLeadMinutes) 分钟", value: $customLeadMinutes, in: 0...180, step: 5)
+                        HStack {
+                            Text("提前提醒（分钟）")
+                            Spacer()
+                            TextField("15", value: $customLeadMinutes, format: .number)
+                                .keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 72)
+                                .textFieldStyle(.roundedBorder)
+                        }
                     }
 
                     Picker("提示音效", selection: $item.soundOverride) {

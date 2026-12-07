@@ -41,11 +41,19 @@ struct MorningGreetingSheet: View {
                 .tint(.indigo)
 
                 HStack {
-                    Stepper("推迟 \(customPostponeMinutes) 分钟", value: $customPostponeMinutes, in: 5...180, step: 5)
+                    Text("自定义推迟")
+                    TextField("20", value: $customPostponeMinutes, format: .number)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.center)
+                        .frame(width: 60)
+                        .textFieldStyle(.roundedBorder)
+                    Text("分钟")
+                    Spacer()
                     Button("⏰ 推迟") {
+                        let mins = max(1, customPostponeMinutes)
                         Task {
                             await coordinator.reminderOrchestrator.scheduleWakeupMealAsk(
-                                wakeTime: Date().addingTimeInterval(TimeInterval((customPostponeMinutes - 20) * 60)),
+                                wakeTime: Date().addingTimeInterval(TimeInterval((mins - 20) * 60)),
                                 settings: coordinator.store.settings
                             )
                         }
@@ -111,11 +119,19 @@ struct BathAndBoyfriendReportSheet: View {
                     .tint(.purple)
 
                     HStack {
-                        Stepper("自定义推迟 \(customPostponeMinutes) 分钟", value: $customPostponeMinutes, in: 5...180, step: 5)
+                        Text("自定义推迟")
+                        TextField("15", value: $customPostponeMinutes, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 60)
+                            .textFieldStyle(.roundedBorder)
+                        Text("分钟")
+                        Spacer()
                         Button("⏰ 推迟") {
+                            let mins = max(1, customPostponeMinutes)
                             let newRecord = WorkOffRecord(
                                 workOffTime: Date(),
-                                showerDelayMinutes: customPostponeMinutes
+                                showerDelayMinutes: mins
                             )
                             Task {
                                 await coordinator.reminderOrchestrator.scheduleShowerReminder(

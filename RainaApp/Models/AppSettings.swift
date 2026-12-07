@@ -46,6 +46,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var defaultWorkOffMinute: Int = 0
     /// 下班后多久提醒洗澡（分钟，默认 40 分钟）
     public var showerDelayMinutesAfterWorkOff: Int = 40
+    /// 每日晨间问候与进食起点弹窗时间（默认 08:30）
+    public var morningGreetingHour: Int = 8
+    public var morningGreetingMinute: Int = 30
     /// 每日日报与晚安提醒时间（默认 23:00）
     public var dailyReportHour: Int = 23
     public var dailyReportMinute: Int = 0

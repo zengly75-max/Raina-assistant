@@ -37,9 +37,58 @@ struct SettingsView: View {
                     Toggle("手机静音时自动改为震动提醒", isOn: $store.settings.autoVibrateWhenSilent)
                 }
 
-                Section("作息默认提前提醒时长") {
-                    Stepper("工作日默认提前 \(store.settings.weekdayLeadMinutes) 分钟", value: $store.settings.weekdayLeadMinutes, in: 0...120, step: 5)
-                    Stepper("周末默认提前 \(store.settings.weekendLeadMinutes) 分钟", value: $store.settings.weekendLeadMinutes, in: 0...120, step: 5)
+                Section("作息默认提前提醒时长（自由输入分钟）") {
+                    HStack {
+                        Text("工作日默认提前（分钟）")
+                        Spacer()
+                        TextField("15", value: $store.settings.weekdayLeadMinutes, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 72)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack {
+                        Text("周末默认提前（分钟）")
+                        Spacer()
+                        TextField("30", value: $store.settings.weekendLeadMinutes, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 72)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+
+                Section("早晚主动弹窗时间") {
+                    HStack {
+                        Text("每日晨间问候（点：分）")
+                        Spacer()
+                        TextField("8", value: $store.settings.morningGreetingHour, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 44)
+                            .textFieldStyle(.roundedBorder)
+                        Text(":")
+                        TextField("30", value: $store.settings.morningGreetingMinute, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 44)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack {
+                        Text("每日男友风晚报（点：分）")
+                        Spacer()
+                        TextField("23", value: $store.settings.dailyReportHour, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 44)
+                            .textFieldStyle(.roundedBorder)
+                        Text(":")
+                        TextField("0", value: $store.settings.dailyReportMinute, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 44)
+                            .textFieldStyle(.roundedBorder)
+                    }
                 }
 
                 Section("主动消息管理（多余推送可关闭）") {
@@ -52,12 +101,52 @@ struct SettingsView: View {
                     Toggle("其余额外鼓励性推送", isOn: $store.settings.enableExtraProactiveMessages)
                 }
 
-                Section("健康与作息参数") {
-                    Stepper("每日热量下限 \(store.settings.dailyCalorieMin) 大卡", value: $store.settings.dailyCalorieMin, in: 800...3000, step: 50)
-                    Stepper("每日热量上限 \(store.settings.dailyCalorieMax) 大卡", value: $store.settings.dailyCalorieMax, in: 900...3500, step: 50)
-                    Stepper("默认日程时长 \(store.settings.defaultDurationMinutes) 分钟", value: $store.settings.defaultDurationMinutes, in: 5...240, step: 5)
-                    Stepper("进食时间窗 \(Int(store.settings.eatingWindowHours)) 小时", value: $store.settings.eatingWindowHours, in: 4...16, step: 1)
-                    Stepper("下班后洗澡提醒间隔 \(store.settings.showerDelayMinutesAfterWorkOff) 分钟", value: $store.settings.showerDelayMinutesAfterWorkOff, in: 10...120, step: 5)
+                Section("健康与作息参数（自由输入）") {
+                    HStack {
+                        Text("每日热量下限（大卡）")
+                        Spacer()
+                        TextField("1300", value: $store.settings.dailyCalorieMin, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack {
+                        Text("每日热量上限（大卡）")
+                        Spacer()
+                        TextField("1400", value: $store.settings.dailyCalorieMax, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack {
+                        Text("默认日程时长（分钟）")
+                        Spacer()
+                        TextField("30", value: $store.settings.defaultDurationMinutes, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 72)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack {
+                        Text("进食时间窗（小时）")
+                        Spacer()
+                        TextField("8", value: $store.settings.eatingWindowHours, format: .number)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 72)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack {
+                        Text("下班后洗澡间隔（分钟）")
+                        Spacer()
+                        TextField("40", value: $store.settings.showerDelayMinutesAfterWorkOff, format: .number)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 72)
+                            .textFieldStyle(.roundedBorder)
+                    }
                 }
 
                 Section("离线与隐私安全") {

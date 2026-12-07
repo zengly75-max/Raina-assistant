@@ -41,6 +41,17 @@ public final class RainaAssistantCoordinator {
         self.sleepService = HealthKitSleepService()
         self.reminderOrchestrator = ReminderOrchestrator()
         self.speechRecognizer = OfflineSpeechRecognizer()
+
+        self.reminderOrchestrator.onNotificationTapped = { [weak self] identifier in
+            guard let self else { return }
+            if identifier.contains("morning") || identifier.contains("wakeup") {
+                self.shouldShowMorningGreetingModal = true
+            } else if identifier.contains("shower") || identifier.contains("23pm") {
+                self.shouldShowBathReportModal = true
+            } else if identifier.contains("workoff") {
+                self.shouldShowEveningCaloriePrompt = true
+            }
+        }
     }
 
     // MARK: - 启动初始化
@@ -48,8 +59,63 @@ public final class RainaAssistantCoordinator {
     @MainActor
     public func onAppAppear() async {
         _ = await reminderOrchestrator.requestNotificationPermission()
+        _ = await reminderOrchestrator.requestCalendarPermission()
         await syncHealthSleepData()
         await refreshDailyProactiveSchedules()
+        checkAutoPresentMorningOrEveningModal()
+    }
+
+    /// 打开 App 时按时段自动弹出晨间问候或晚间男友风晚报（无需用户手动找按钮点）
+    @MainActor
+    private func checkAutoPresentMorningOrEveningModal() {
+        let hour = Calendar.current.component(.hour, from: Date())
+        let todayKey = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .none)
+        if store.settings.enableWakeupMealAsk,
+           (5...12).contains(hour),
+           nutritionEngine.todayPlan().plannedFirstMealTime == nil {
+            shouldShowMorningGreetingModal = true
+        } else if store.settings.enableDailyReport23PM,
+                  hour >= 22,
+                  UserDefaults.standard.string(forKey: "raina_last_evening_modal_day") != todayKey {
+            UserDefaults.standard.set(todayKey, forKey: "raina_last_evening_modal_day")
+            shouldShowBathReportModal = true
+        }
+    }
+
+    /// 接收苹果「快捷指令」传来的真实 Apple Health 睡眠数据：raina://sleep?bed=23:30&wake=07:15&deep=90&light=280&rem=80
+    @MainActor
+    public func handleIncomingURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "raina" else { return }
+        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let query = Dictionary(uniqueKeysWithValues: (comps?.queryItems ?? []).compactMap { item in
+            item.value.map { (item.name, $0) }
+        })
+        if url.host == "sleep" || query["wake"] != nil || query["deep"] != nil {
+            let cal = Calendar.current
+            let today = cal.startOfDay(for: Date())
+            let deep = Int(query["deep"] ?? "90") ?? 90
+            let light = Int(query["light"] ?? "280") ?? 280
+            let rem = Int(query["rem"] ?? "80") ?? 80
+            let summary = SleepSummary(
+                date: today,
+                bedTime: parseHHMM(query["bed"]) ?? cal.date(bySettingHour: 23, minute: 30, second: 0, of: today),
+                wakeTime: parseHHMM(query["wake"]) ?? cal.date(bySettingHour: 7, minute: 30, second: 0, of: today),
+                deepSleepMinutes: deep,
+                lightSleepMinutes: light,
+                remSleepMinutes: rem
+            )
+            store.sleepSummaries.removeAll { cal.isDate($0.date, inSameDayAs: today) }
+            store.sleepSummaries.insert(summary, at: 0)
+            store.saveSleepSummaries()
+            shouldShowMorningGreetingModal = true
+        }
+    }
+
+    private func parseHHMM(_ str: String?) -> Date? {
+        guard let str else { return nil }
+        let parts = str.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date())
     }
 
     @MainActor
