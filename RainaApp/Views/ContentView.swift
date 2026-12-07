@@ -223,15 +223,15 @@ struct ContentView: View {
             "检测到日程时间重叠",
             isPresented: Binding(
                 get: { bindableCoordinator.pendingConflict != nil },
-                set: { if !$0 { bindableCoordinator.resolveConflictCancel() } }
+                set: { _ in }
             ),
             presenting: bindableCoordinator.pendingConflict
         ) { conflictInfo in
             Button("调整到建议空闲时间 (\(formatTime(conflictInfo.suggestedStartDate)))") {
-                Task { await coordinator.resolveConflictUseSuggestedTime() }
+                Task { await coordinator.resolveConflictUseSuggestedTime(conflictInfo) }
             }
             Button("保留并行重叠日程") {
-                Task { await coordinator.resolveConflictKeepParallel() }
+                Task { await coordinator.resolveConflictKeepParallel(conflictInfo) }
             }
             Button("取消新增", role: .cancel) {
                 coordinator.resolveConflictCancel()

@@ -419,37 +419,38 @@ public final class RainaAssistantCoordinator {
         }
     }
 
-    /// 用户选择：保留并行重叠日程
+    /// 用户选择：保留并行重叠日程（直接接收 conflict 参数，避免 SwiftUI alert 关闭时序导致竞态丢失）
     @MainActor
-    public func resolveConflictKeepParallel() async {
-        guard var item = pendingConflict?.candidate else { return }
+    public func resolveConflictKeepParallel(_ conflict: PendingScheduleConflictResolution? = nil) async {
+        guard let current = conflict ?? pendingConflict else { return }
+        var item = current.candidate
         item.allowOverlapConfirmed = true
         scheduleManager.addSchedule(item)
+        advanceConflictQueue()
         if let eventId = await reminderOrchestrator.scheduleReminder(for: item, settings: store.settings) {
             item.appleCalendarEventId = eventId
             scheduleManager.updateSchedule(item)
         }
-        assistantFeedback = "已按你的选择保留并行日程「\(item.title)」。"
-        advanceConflictQueue()
+        assistantFeedback = "✅ 已按你的选择保留并行日程「\(item.title)」，并已同步苹果日历与提醒。"
     }
 
     /// 用户选择：按建议的空闲时间自动调整
     @MainActor
-    public func resolveConflictUseSuggestedTime() async {
-        guard let current = pendingConflict else { return }
+    public func resolveConflictUseSuggestedTime(_ conflict: PendingScheduleConflictResolution? = nil) async {
+        guard let current = conflict ?? pendingConflict else { return }
         var item = current.candidate
         let duration = item.endDate.timeIntervalSince(item.startDate)
         item.startDate = current.suggestedStartDate
         item.endDate = current.suggestedStartDate.addingTimeInterval(duration)
         scheduleManager.addSchedule(item)
+        advanceConflictQueue()
         if let eventId = await reminderOrchestrator.scheduleReminder(for: item, settings: store.settings) {
             item.appleCalendarEventId = eventId
             scheduleManager.updateSchedule(item)
         }
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
-        assistantFeedback = "已将「\(item.title)」调整至 \(fmt.string(from: item.startDate))。"
-        advanceConflictQueue()
+        assistantFeedback = "✅ 已将「\(item.title)」调整至 \(fmt.string(from: item.startDate))，并已同步苹果日历。"
     }
 
     /// 用户选择：取消该日程
