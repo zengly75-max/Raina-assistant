@@ -70,10 +70,29 @@ public enum ChineseTimeParser {
         var minute: Int = 0
         var hasExplicitTime = false
 
-        // 3a. 匹配数字冒号格式 e.g. 14:30 或 9:05
-        if let colonMatch = firstMatch(pattern: "(\\d{1,2})[:：](\\d{1,2})", in: text),
-           let h = Int(colonMatch.groups[1]), let m = Int(colonMatch.groups[2]),
+        // 3a. 匹配数字冒号格式（兼容苹果语音自动转写的“晚上9:30”、“下午3:15”、14:30、9:05）
+        if let colonMatch = firstMatch(pattern: "(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|今晚)?\\s*(\\d{1,2})[:：](\\d{1,2})", in: text),
+           var h = Int(colonMatch.groups[2]), let m = Int(colonMatch.groups[3]),
            (0...23).contains(h), (0...59).contains(m) {
+            let period = colonMatch.groups[1]
+            if (period == "下午" || period == "傍晚" || period == "晚上" || period == "今晚") && h < 12 {
+                h += 12
+            } else if period == "中午" && h < 11 {
+                h += 12
+            } else if period == "凌晨" && h == 12 {
+                h = 0
+            } else if period.isEmpty && (1...11).contains(h) {
+                if (1...6).contains(h) {
+                    h += 12
+                } else if calendar.isDate(targetDay, inSameDayAs: referenceDate) {
+                    let curHour = calendar.component(.hour, from: referenceDate)
+                    let curMin = calendar.component(.minute, from: referenceDate)
+                    let alreadyPassed = (h < curHour) || (h == curHour && m <= curMin)
+                    if alreadyPassed && (h + 12) <= 23 {
+                        h += 12
+                    }
+                }
+            }
             hour = h
             minute = m
             hasExplicitTime = true
@@ -157,8 +176,15 @@ public enum ChineseTimeParser {
         }
         components.second = 0
 
-        guard let finalDate = calendar.date(from: components) else {
+        guard var finalDate = calendar.date(from: components) else {
             return nil
+        }
+        // 如果用户没有明确说“今天/今日/今晚”，且算出来的时刻已经过去（如 23:30 说“晚上9点半”），自动顺延到明天同一时刻
+        let explicitlyToday = text.contains("今天") || text.contains("今日") || text.contains("今晚")
+        if !hasExplicitDay && !explicitlyToday && hasExplicitTime && finalDate < referenceDate {
+            if let nextDayDate = calendar.date(byAdding: .day, value: 1, to: finalDate) {
+                finalDate = nextDayDate
+            }
         }
         return ParsedDateTime(
             date: finalDate,
