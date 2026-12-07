@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @Environment(RainaAssistantCoordinator.self) private var coordinator
@@ -152,6 +153,12 @@ struct SettingsView: View {
 
                 Section("离线与隐私安全") {
                     Toggle("优先设备端全离线语音识别", isOn: $store.settings.preferOnDeviceSpeechRecognition)
+                    HStack {
+                        Text("当前版本")
+                        Spacer()
+                        Text("v2.6 · 莫兰迪知性版")
+                            .foregroundStyle(.secondary)
+                    }
                     HStack {
                         Text("本地数据存储路径")
                         Spacer()

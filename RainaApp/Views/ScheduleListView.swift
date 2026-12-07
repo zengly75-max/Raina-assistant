@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ScheduleListView: View {
     @Environment(RainaAssistantCoordinator.self) private var coordinator
