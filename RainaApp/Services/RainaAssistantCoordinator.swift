@@ -437,18 +437,18 @@ public final class RainaAssistantCoordinator {
         assistantFeedback = "▶️ 「\(store.schedules[idx].title)」已于 \(fmt.string(from: Date())) 开始计时，加油！"
     }
 
-    /// 切换日程完成状态：清除锁屏未读旧提醒、同步苹果日历打勾 ✅，并弹出 5 秒完成反馈
+    /// 切换日程完成状态：支持指定实际完成时间（默认刚刚完成），清除锁屏未读旧提醒、同步苹果日历打勾 ✅，并弹出 5 秒完成反馈
     @MainActor
-    public func toggleScheduleComplete(id: UUID) async {
+    public func toggleScheduleComplete(id: UUID, completedAt: Date? = nil) async {
         scheduleManager.toggleComplete(id: id)
         if let idx = store.schedules.firstIndex(where: { $0.id == id }) {
-            let now = Date()
+            let finishTime = completedAt ?? Date()
             if store.schedules[idx].isCompleted {
                 if store.schedules[idx].kind == .timedTask {
                     if store.schedules[idx].actualStartTime == nil {
-                        store.schedules[idx].actualStartTime = min(store.schedules[idx].startDate, now)
+                        store.schedules[idx].actualStartTime = min(store.schedules[idx].startDate, finishTime)
                     }
-                    store.schedules[idx].actualEndTime = now
+                    store.schedules[idx].actualEndTime = max(store.schedules[idx].actualStartTime ?? finishTime, finishTime)
                     store.saveSchedules()
                 }
             } else {
@@ -462,7 +462,10 @@ public final class RainaAssistantCoordinator {
                 showToast("已恢复未完成：「\(updated.title)」", durationSeconds: 5.0)
             } else {
                 let calNote = reminderOrchestrator.hasCalendarFullAccess ? "，日历已同步 ✅" : ""
-                showToast("✅ 已完成「\(updated.title)」\(calNote)", durationSeconds: 5.0)
+                let fmt = DateFormatter()
+                fmt.dateFormat = "HH:mm"
+                let timeNote = completedAt != nil ? "（\(fmt.string(from: finishTime)) 完成）" : ""
+                showToast("✅ 已完成「\(updated.title)」\(timeNote)\(calNote)", durationSeconds: 5.0)
             }
         }
     }

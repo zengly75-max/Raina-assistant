@@ -161,76 +161,93 @@ struct BathAndBoyfriendReportSheet: View {
     }
 }
 
-/// 日程到计划结束时间的主动确认弹窗（已完成 / 自定义推迟完成时间 / 取消计划）
+/// 日程到计划结束时间的主动确认弹窗（支持自选实际完成时间或默认刚刚完成 / 自定义推迟 / 取消计划）
 struct ScheduleEndCheckSheet: View {
     @Environment(RainaAssistantCoordinator.self) private var coordinator
     @Environment(\.dismiss) private var dismiss
     let item: ScheduleItem
-    @State private var extraMinutes = 15
+    @State private var extraMinutesText = "15"
+    @State private var completedAt = Date()
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("📋 「\(item.title)」到计划结束时间啦")
-                        .font(.headline)
-                    Text("这个计划完成了吗？完成会自动在桌面日历打上 ✅，没完成可以灵活推迟或直接取消。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.indigo.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
-
-                Button {
-                    Task {
-                        if !item.isCompleted {
-                            await coordinator.toggleScheduleComplete(id: item.id)
-                        }
-                        dismiss()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("📋 「\(item.title)」到计划结束时间啦")
+                            .font(.headline)
+                        Text("这个计划完成了吗？如果不是刚刚完成的，可以在下方选实际完成时间，方便准确统计你的真实专注耗时～")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
-                } label: {
-                    Text("✅ 完成了！（同步桌面日历加 ✅）")
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(RainaTheme.sageGreen)
+                    .padding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RainaTheme.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
 
-                HStack {
-                    Text("没完成，推迟")
-                    TextField("15", value: $extraMinutes, format: .number)
-                        .keyboardType(.numberPad)
-                        .multilineTextAlignment(.center)
-                        .frame(width: 60)
-                        .textFieldStyle(.roundedBorder)
-                    Text("分钟")
-                    Spacer()
-                    Button("⏰ 推迟") {
+                    // 实际完成时间选择（默认刚刚完成 + 快捷选项）
+                    VStack(alignment: .leading, spacing: 10) {
+                        DatePicker("实际完成时间", selection: $completedAt, displayedComponents: [.date, .hourAndMinute])
+                            .font(.subheadline.weight(.medium))
+
+                        HStack(spacing: 8) {
+                            quickFinishButton("刚刚") { completedAt = Date() }
+                            quickFinishButton("原计划结束") { completedAt = item.endDate }
+                            quickFinishButton("10分钟前") { completedAt = Date().addingTimeInterval(-600) }
+                            quickFinishButton("30分钟前") { completedAt = Date().addingTimeInterval(-1800) }
+                        }
+                    }
+                    .padding()
+                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+
+                    Button {
                         Task {
-                            await coordinator.postponeScheduleEndTime(id: item.id, extraMinutes: max(1, extraMinutes))
+                            if !item.isCompleted {
+                                await coordinator.toggleScheduleComplete(id: item.id, completedAt: completedAt)
+                            }
                             dismiss()
                         }
+                    } label: {
+                        Text("✅ 确认已完成（同步桌面日历 ✅）")
+                            .fontWeight(.semibold)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RainaTheme.sageGreen)
+
+                    HStack {
+                        Text("没完成，推迟")
+                        TextField("15", text: $extraMinutesText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.center)
+                            .frame(width: 60)
+                            .textFieldStyle(.roundedBorder)
+                        Text("分钟")
+                        Spacer()
+                        Button("⏰ 推迟") {
+                            let mins = max(1, Int(extraMinutesText.trimmingCharacters(in: .whitespaces)) ?? 15)
+                            Task {
+                                await coordinator.postponeScheduleEndTime(id: item.id, extraMinutes: mins)
+                                dismiss()
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .padding()
+                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+
+                    Button(role: .destructive) {
+                        coordinator.cancelSchedulePlan(id: item.id)
+                        dismiss()
+                    } label: {
+                        Text("🗑️ 取消这个计划（从日程和日历移除）")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
                     }
                     .buttonStyle(.bordered)
                 }
                 .padding()
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
-
-                Button(role: .destructive) {
-                    coordinator.cancelSchedulePlan(id: item.id)
-                    dismiss()
-                } label: {
-                    Text("🗑️ 取消这个计划（从日程和日历移除）")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                }
-                .buttonStyle(.bordered)
-
-                Spacer()
             }
-            .padding()
             .navigationTitle("计划完成确认")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -239,7 +256,16 @@ struct ScheduleEndCheckSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+    }
+
+    private func quickFinishButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.caption)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(RainaTheme.primary.opacity(0.12), in: Capsule())
+            .foregroundStyle(RainaTheme.primary)
     }
 }
 
