@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var selectedTab = 0
     @State private var showVoiceSheet = false
     @State private var isHoldingToSpeak = false
+    @State private var isCancellingVoice = false
     @State private var pulsePhase = false
     @State private var editableVoiceDraft = ""
     @State private var showEditableConfirmBar = false
@@ -52,10 +53,10 @@ struct ContentView: View {
 
                         // 实时离线转写大气泡
                         VStack(spacing: 10) {
-                            Text("正在离线聆听")
+                            Text(isCancellingVoice ? "松开手指，取消语音" : "正在离线聆听 · 上划取消")
                                 .font(.caption.bold())
-                                .foregroundStyle(RainaTheme.warmAccent)
-                            Text(coordinator.speechRecognizer.transcript.isEmpty ? "请直接开口说话…" : coordinator.speechRecognizer.transcript)
+                                .foregroundStyle(isCancellingVoice ? Color.red : RainaTheme.warmAccent)
+                            Text(isCancellingVoice ? "已取消本次语音录入" : (coordinator.speechRecognizer.transcript.isEmpty ? "请直接开口说话…" : coordinator.speechRecognizer.transcript))
                                 .font(.title3.weight(.medium))
                                 .multilineTextAlignment(.center)
                                 .foregroundStyle(.primary)
@@ -65,35 +66,41 @@ struct ContentView: View {
                         .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 24))
                         .overlay(
                             RoundedRectangle(cornerRadius: 24)
-                                .stroke(RainaTheme.warmAccent.opacity(0.45), lineWidth: 1.5)
+                                .stroke((isCancellingVoice ? Color.red : RainaTheme.warmAccent).opacity(0.55), lineWidth: 1.5)
                         )
-                        .shadow(color: RainaTheme.warmAccent.opacity(0.25), radius: 18, x: 0, y: 6)
+                        .shadow(color: (isCancellingVoice ? Color.red : RainaTheme.warmAccent).opacity(0.25), radius: 18, x: 0, y: 6)
                         .padding(.horizontal, 28)
 
                         // 多层柔和莫兰迪发光呼吸光环 + 跳动声波柱
                         ZStack {
                             Circle()
-                                .fill(RainaTheme.warmAccent.opacity(0.16))
+                                .fill((isCancellingVoice ? Color.red : RainaTheme.warmAccent).opacity(0.16))
                                 .frame(width: pulsePhase ? 168 : 116, height: pulsePhase ? 168 : 116)
                             Circle()
-                                .fill(RainaTheme.primary.opacity(0.22))
+                                .fill((isCancellingVoice ? Color.red : RainaTheme.primary).opacity(0.22))
                                 .frame(width: pulsePhase ? 132 : 96, height: pulsePhase ? 132 : 96)
                             Circle()
                                 .fill(
                                     LinearGradient(
-                                        colors: [RainaTheme.warmAccent, RainaTheme.primary],
+                                        colors: isCancellingVoice ? [Color.red.opacity(0.85), Color.red.opacity(0.6)] : [RainaTheme.warmAccent, RainaTheme.primary],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
                                 )
                                 .frame(width: 82, height: 82)
-                                .shadow(color: RainaTheme.warmAccent.opacity(0.6), radius: pulsePhase ? 22 : 10)
+                                .shadow(color: (isCancellingVoice ? Color.red : RainaTheme.warmAccent).opacity(0.6), radius: pulsePhase ? 22 : 10)
 
-                            HStack(spacing: 5) {
-                                ForEach(0..<5, id: \.self) { idx in
-                                    Capsule()
-                                        .fill(.white)
-                                        .frame(width: 4, height: pulsePhase ? [16, 30, 38, 26, 18][idx] : [26, 16, 20, 34, 22][idx])
+                            if isCancellingVoice {
+                                Image(systemName: "xmark")
+                                    .font(.title.bold())
+                                    .foregroundStyle(.white)
+                            } else {
+                                HStack(spacing: 5) {
+                                    ForEach(0..<5, id: \.self) { idx in
+                                        Capsule()
+                                            .fill(.white)
+                                            .frame(width: 4, height: pulsePhase ? [16, 30, 38, 26, 18][idx] : [26, 16, 20, 34, 22][idx])
+                                    }
                                 }
                             }
                         }
@@ -106,9 +113,9 @@ struct ContentView: View {
                             pulsePhase = false
                         }
 
-                        Text("松开手指即可修改文字并确认")
+                        Text(isCancellingVoice ? "松开手指即可取消" : "松手确认 · 上划取消")
                             .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(.white.opacity(0.88))
                             .padding(.bottom, 130)
                     }
                 }
@@ -181,7 +188,7 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         Image(systemName: isHoldingToSpeak ? "waveform" : "mic.fill")
                             .font(.title3.bold())
-                        Text(isHoldingToSpeak ? "松开发送 / 修改…" : "按住直接说话（松手可改字）")
+                        Text(isHoldingToSpeak ? (isCancellingVoice ? "松开取消语音" : "松手确认 · 上划取消") : "按住直接说话（松手可改字）")
                             .font(.headline)
                     }
                     .foregroundStyle(.white)
@@ -203,24 +210,39 @@ struct ContentView: View {
                     .scaleEffect(isHoldingToSpeak ? 0.96 : 1.0)
                     .gesture(
                         DragGesture(minimumDistance: 0)
-                            .onChanged { _ in
-                                guard !isHoldingToSpeak else { return }
-                                isHoldingToSpeak = true
-                                showEditableConfirmBar = false
-                                SoundAndHapticManager.shared.triggerLightHaptic()
-                                Task {
-                                    let ok = await coordinator.speechRecognizer.requestPermissions()
-                                    if ok && isHoldingToSpeak {
-                                        coordinator.speechRecognizer.startRecording(
-                                            preferOnDevice: coordinator.store.settings.preferOnDeviceSpeechRecognition
-                                        )
+                            .onChanged { value in
+                                if !isHoldingToSpeak {
+                                    isHoldingToSpeak = true
+                                    isCancellingVoice = false
+                                    showEditableConfirmBar = false
+                                    SoundAndHapticManager.shared.triggerLightHaptic()
+                                    Task {
+                                        let ok = await coordinator.speechRecognizer.requestPermissions()
+                                        if ok && isHoldingToSpeak {
+                                            coordinator.speechRecognizer.startRecording(
+                                                preferOnDevice: coordinator.store.settings.preferOnDeviceSpeechRecognition
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    let shouldCancel = value.translation.height < -60
+                                    if shouldCancel != isCancellingVoice {
+                                        isCancellingVoice = shouldCancel
+                                        SoundAndHapticManager.shared.triggerLightHaptic()
                                     }
                                 }
                             }
                             .onEnded { _ in
                                 guard isHoldingToSpeak else { return }
+                                let cancelled = isCancellingVoice
                                 isHoldingToSpeak = false
+                                isCancellingVoice = false
                                 SoundAndHapticManager.shared.triggerLightHaptic()
+                                if cancelled {
+                                    coordinator.speechRecognizer.stopRecording()
+                                    coordinator.showToast("已取消本次语音输入", durationSeconds: 3.0)
+                                    return
+                                }
                                 // 延迟 0.35 秒等系统把最后一个字识别完再停录，绝不丢尾字
                                 Task { @MainActor in
                                     try? await Task.sleep(nanoseconds: 350_000_000)
