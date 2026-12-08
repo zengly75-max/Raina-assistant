@@ -72,6 +72,8 @@ public final class RainaAssistantCoordinator {
     public var pendingStartActionItem: ScheduleItem?
     /// 语音识别后的预填表单草稿（供用户核对/微调闹钟、震动、提前分钟、重复后再正式创建）
     public var pendingVoiceDraft: PendingVoiceScheduleDraft?
+    /// 每日状态版本号（喝水打卡 / 进食完成切换时递增以即时刷新界面）
+    public var dailyStatusVersion: Int = 0
     /// 保留兼容字段
     public var shouldShowWakeupMealPrompt: Bool = false
 
@@ -641,6 +643,7 @@ public final class RainaAssistantCoordinator {
 
     /// 今日是否已确认「完成全部进食」（确认后当天不再反复弹窗询问今天吃了什么）
     public var isTodayAllMealsConfirmed: Bool {
+        let _ = dailyStatusVersion
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
         let todayKey = fmt.string(from: Date())
@@ -655,7 +658,42 @@ public final class RainaAssistantCoordinator {
         let todayKey = fmt.string(from: Date())
         UserDefaults.standard.set(todayKey, forKey: "raina_all_meals_done_day")
         shouldShowEveningCaloriePrompt = false
-        showToast("✅ 已标记今日完成全部进食，今天不再打扰询问啦～", durationSeconds: 5.0)
+        dailyStatusVersion += 1
+        showToast("✅ 已标记今日完成全部进食（误点可再点一下恢复记录）", durationSeconds: 5.0)
+    }
+
+    /// 误点恢复：取消今日「已完成全部进食」标记，恢复持续记录
+    @MainActor
+    public func unmarkTodayAllMealsDone() {
+        UserDefaults.standard.removeObject(forKey: "raina_all_meals_done_day")
+        dailyStatusVersion += 1
+        showToast("↩️ 已恢复今日持续记录进食～", durationSeconds: 4.0)
+    }
+
+    /// 今日喝水累计次数（按天本地持久化，汇总到 23 点晚报）
+    public var todayWaterCount: Int {
+        let _ = dailyStatusVersion
+        return Self.waterCount(on: Date())
+    }
+
+    public static func waterCount(on date: Date) -> Int {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let key = "raina_water_count_\(fmt.string(from: date))"
+        return UserDefaults.standard.integer(forKey: key)
+    }
+
+    /// 上班/加班时点击喝水打卡 +1
+    @MainActor
+    public func incrementTodayWaterCount() {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let key = "raina_water_count_\(fmt.string(from: Date()))"
+        let next = UserDefaults.standard.integer(forKey: key) + 1
+        UserDefaults.standard.set(next, forKey: key)
+        dailyStatusVersion += 1
+        SoundAndHapticManager.shared.triggerLightHaptic()
+        showToast("💧 今日喝水 +1（累计已喝 \(next) 次）", durationSeconds: 3.5)
     }
 
     // MARK: - 下班确认（需求6）

@@ -1,7 +1,85 @@
 import Foundation
 
+/// 今日任务完成分布与晚报统计（用于 23 点后饼图与一句话建议）
+public struct DailyTaskBreakdown: Sendable {
+    public let total: Int
+    public let onTime: Int
+    public let early: Int
+    public let delayed: Int
+    public let overdue: Int
+    public let waterCount: Int
+    public let conciseTomorrowTip: String
+}
+
 /// 男友口吻晨间问候、明日饮食微调与洗澡总结晚报生成器（需求3、5、6）
 public enum DailyReportGenerator {
+
+    /// 计算今日任务分布（准时/提前/延迟/逾期）+ 喝水次数 + 一句话简洁明日日程与饮食建议
+    public static func computeTaskBreakdown(
+        store: LocalDataStore,
+        scheduleManager: ScheduleManager,
+        nutritionEngine: NutritionAndCalorieEngine,
+        date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> DailyTaskBreakdown {
+        let items = scheduleManager.schedules(on: date)
+        let now = Date()
+        var onTime = 0
+        var early = 0
+        var delayed = 0
+        var overdue = 0
+
+        for item in items {
+            if item.delayCount > 0 {
+                delayed += 1
+            } else if item.isCompleted {
+                if let actualEnd = item.actualEndTime, actualEnd < item.endDate.addingTimeInterval(-120) {
+                    early += 1
+                } else {
+                    onTime += 1
+                }
+            } else if item.isRolledOverPending || item.overdueMinutes(at: now) != nil || now > item.endDate {
+                overdue += 1
+            } else {
+                onTime += 1
+            }
+        }
+
+        let water = RainaAssistantCoordinator.waterCount(on: date)
+        let intake = nutritionEngine.totalCalories(on: date)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) ?? date
+        let tomorrowFirst = scheduleManager.schedules(on: tomorrow).first
+
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        let scheduleTip: String
+        if let first = tomorrowFirst {
+            scheduleTip = "明早首项 \(fmt.string(from: first.startDate))「\(first.title)」"
+        } else {
+            scheduleTip = "明天暂无早起硬安排，可轻松留白"
+        }
+
+        let dietTip: String
+        if intake == 0 {
+            dietTip = "饮食记得均衡补蛋白"
+        } else if intake > store.settings.dailyCalorieMax {
+            dietTip = "今日略超标(\(intake)大卡)，明早清淡点"
+        } else if intake < store.settings.dailyCalorieMin {
+            dietTip = "今日偏少(\(intake)大卡)，明天多补优质蛋白"
+        } else {
+            dietTip = "今日 \(intake) 大卡很稳，明天继续保持"
+        }
+
+        return DailyTaskBreakdown(
+            total: items.count,
+            onTime: onTime,
+            early: early,
+            delayed: delayed,
+            overdue: overdue,
+            waterCount: water,
+            conciseTomorrowTip: "\(scheduleTip)；\(dietTip)。"
+        )
+    }
 
     /// 晨间睡眠问候（每天执行，不分周末）
     public static func generateMorningGreeting(sleep: SleepSummary?) -> String {
@@ -64,6 +142,10 @@ public enum DailyReportGenerator {
             lines.append("📋 今天节奏舒缓，好好照顾自己就是最重要的日程。")
         }
 
+        let water = RainaAssistantCoordinator.waterCount(on: date)
+        if water > 0 {
+            lines.append("💧 今天累计喝水 \(water) 次，补水习惯超棒！")
+        }
         lines.append("🥗 \(advice)")
 
         if let workOff {

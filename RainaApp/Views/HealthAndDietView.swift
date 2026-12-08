@@ -4,6 +4,8 @@ struct HealthAndDietView: View {
     @Environment(RainaAssistantCoordinator.self) private var coordinator
     @State private var showMealSheet = false
     @State private var showSleepSheet = false
+    @State private var showEatingWindowSheet = false
+    @State private var editFirstMealTime = Calendar.current.date(bySettingHour: 9, minute: 30, second: 0, of: Date()) ?? Date()
     @State private var sleepBedTime = Calendar.current.date(bySettingHour: 23, minute: 30, second: 0, of: Date()) ?? Date()
     @State private var sleepWakeTime = Calendar.current.date(bySettingHour: 7, minute: 30, second: 0, of: Date()) ?? Date()
     @State private var sleepDeepMinutes = 90
@@ -112,6 +114,20 @@ struct HealthAndDietView: View {
                             Text(formatTime(deadline))
                                 .bold()
                                 .foregroundStyle(.teal)
+                            Button("修改") {
+                                editFirstMealTime = plan.plannedFirstMealTime ?? Date()
+                                showEatingWindowSheet = true
+                            }
+                            .font(.caption.bold())
+                            .buttonStyle(.bordered)
+                        }
+                    } else {
+                        Button {
+                            editFirstMealTime = Date()
+                            showEatingWindowSheet = true
+                        } label: {
+                            Label("🕒 手动设置今日首餐/进食起点时间", systemImage: "clock.badge.checkmark")
+                                .foregroundStyle(RainaTheme.primary)
                         }
                     }
 
@@ -139,12 +155,16 @@ struct HealthAndDietView: View {
                     }
 
                     if coordinator.isTodayAllMealsConfirmed {
-                        HStack {
-                            Image(systemName: "checkmark.seal.fill")
-                                .foregroundStyle(RainaTheme.sageGreen)
-                            Text("今日已确认完成全部进食（不再反复询问）")
-                                .font(.caption)
-                                .foregroundStyle(RainaTheme.sageGreen)
+                        Button {
+                            coordinator.unmarkTodayAllMealsDone()
+                        } label: {
+                            HStack {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .foregroundStyle(RainaTheme.sageGreen)
+                                Text("今日已完成全部进食 · 误点点此恢复持续记录")
+                                    .font(.caption)
+                                    .foregroundStyle(RainaTheme.sageGreen)
+                            }
                         }
                     } else {
                         Button {
@@ -249,6 +269,39 @@ struct HealthAndDietView: View {
                     }
                 }
                 .presentationDetents([.medium])
+            }
+            .sheet(isPresented: $showEatingWindowSheet) {
+                NavigationStack {
+                    Form {
+                        DatePicker("今日首餐 / 进食起点时间", selection: $editFirstMealTime, displayedComponents: .hourAndMinute)
+                        let newDeadline = editFirstMealTime.addingTimeInterval(coordinator.store.settings.eatingWindowHours * 3600)
+                        Text("预计 \(Int(coordinator.store.settings.eatingWindowHours)) 小时进食窗截止：\(formatTime(newDeadline))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .navigationTitle("修改进食时间")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("保存") {
+                                coordinator.nutritionEngine.setPlannedFirstMeal(time: editFirstMealTime, note: "手动修改首餐时间")
+                                if let deadline = coordinator.nutritionEngine.todayPlan().eatingWindowDeadline(windowHours: coordinator.store.settings.eatingWindowHours) {
+                                    Task {
+                                        await coordinator.reminderOrchestrator.scheduleEatingWindowDeadlineReminder(
+                                            deadline: deadline,
+                                            settings: coordinator.store.settings
+                                        )
+                                    }
+                                }
+                                coordinator.showToast("✅ 已更新今日进食起点时间", durationSeconds: 4.0)
+                                showEatingWindowSheet = false
+                            }
+                        }
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("取消") { showEatingWindowSheet = false }
+                        }
+                    }
+                }
+                .presentationDetents([.height(260)])
             }
             .sheet(isPresented: $showMealSheet) {
                 NavigationStack {

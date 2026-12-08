@@ -107,10 +107,17 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         )
 
         let ackOnTimeAction = UNNotificationAction(identifier: "ACTION_ACK_ON_TIME", title: "👌 知道了，按时开始", options: [])
-        let timedStartAction = UNNotificationAction(identifier: "ACTION_TIMED_START", title: "▶️ 立刻开始计时", options: [])
+        let timedStartAction = UNNotificationAction(identifier: "ACTION_TIMED_START", title: "▶️ 现在开始", options: [])
         let timedStartCategory = UNNotificationCategory(
             identifier: "RAINA_TIMED_START",
             actions: [ackOnTimeAction, timedStartAction, customSnoozeAction],
+            intentIdentifiers: [],
+            options: []
+        )
+        // 已逾期/已延迟/准点开始任务：去掉“按时开始”，只保留“现在开始”与“自定义推迟”
+        let timedOverdueCategory = UNNotificationCategory(
+            identifier: "RAINA_TIMED_OVERDUE",
+            actions: [timedStartAction, customSnoozeAction],
             intentIdentifiers: [],
             options: []
         )
@@ -131,7 +138,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
             options: []
         )
 
-        notificationCenter.setNotificationCategories([reminderCategory, instantCategory, timedStartCategory, endCheckCategory])
+        notificationCenter.setNotificationCategories([reminderCategory, instantCategory, timedStartCategory, timedOverdueCategory, endCheckCategory])
     }
 
     /// 检查是否拥有苹果日历完全访问权限
@@ -175,7 +182,10 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         }
 
         let isUrgentAlarm = (item.category == .priority || mode == .alarmTimer)
-        let notifCategory = item.kind == .instant ? "RAINA_INSTANT" : "RAINA_TIMED_START"
+        let isDelayedOrOnTime = item.delayCount > 0 || item.isRolledOverPending || leadMinutes == 0
+        let notifCategory = item.kind == .instant
+            ? "RAINA_INSTANT"
+            : (isDelayedOrOnTime ? "RAINA_TIMED_OVERDUE" : "RAINA_TIMED_START")
         let notifTitle: String
         if isUrgentAlarm {
             notifTitle = leadMinutes > 0 ? "🚨 重要提醒：\(item.title)" : "🚨 重要日程「\(item.title)」开始啦！"

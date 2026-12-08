@@ -7,6 +7,18 @@ struct TodayDashboardView: View {
     @State private var showWorkOffPicker = false
     @State private var editingScheduleItem: ScheduleItem?
     @State private var swipedOverdueItemId: UUID?
+    @State private var relaxIdeaIndex: Int = Calendar.current.component(.day, from: Date()) % 8
+
+    private let relaxIdeas: [String] = [
+        "点上香薰泡个 15 分钟热水澡，放空大脑 🛁",
+        "做 10 分钟肩颈拉伸 + 靠墙站立，卸掉一天紧绷 🧘‍♀️",
+        "敷一片补水面膜，配一杯温热洋甘菊花茶 🍵",
+        "听几首慵懒爵士乐，窝在沙发看半集轻松下饭剧 🎵",
+        "出门散步 15 分钟吹吹晚风，顺便看看夜色 🌙",
+        "用热水泡泡脚 15 分钟，提前准备软乎乎入睡 🫧",
+        "翻几页喜欢的闲书，给眼睛和情绪放个小假 📖",
+        "整理一下明天要穿的衣服，然后早点钻被窝 ✨"
+    ]
 
     var body: some View {
         NavigationStack {
@@ -58,16 +70,11 @@ struct TodayDashboardView: View {
                         eatingWindowCard
                     }
 
-                    // 仅工作日显示：18点前“努力搬砖中”，18点后“辛苦啦，下班了吗？”；周末自动隐藏
-                    if !isWeekendToday {
-                        workOffCard
-                    }
+                    // 全时段智能状态栏：09-21上班中 / 21后努力加班 / 确认下班后花样放松 / 23点后夜深了+饼图简洁晚报
+                    workOffCard
 
                     // 今日日程时间轴
                     todayScheduleCard
-
-                    // 男友口吻晚报预览卡片（需求3）
-                    dailyReportPreviewCard
                 }
                 .padding()
                 .padding(.bottom, 76)
@@ -246,56 +253,148 @@ struct TodayDashboardView: View {
     private var workOffCard: some View {
         let todayWorkOff = coordinator.store.workOffRecords.first { Calendar.current.isDateInToday($0.date) }
         let curHour = Calendar.current.component(.hour, from: Date())
-        return HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                if curHour < 8 && todayWorkOff == nil {
-                    Label("深夜好梦时光 🌙", systemImage: "moon.zzz.fill")
-                        .font(.headline)
+        let waterCount = coordinator.todayWaterCount
+
+        // 23:00 及之后（或凌晨 00:00~08:59）切换为「夜深了 · 简洁饼图晚报」
+        if curHour >= 23 || curHour < 9 {
+            let breakdown = DailyReportGenerator.computeTaskBreakdown(
+                store: coordinator.store,
+                scheduleManager: coordinator.scheduleManager,
+                nutritionEngine: coordinator.nutritionEngine
+            )
+            return AnyView(
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Label("🌙 夜深了 · 今日简洁晚报", systemImage: "moon.stars.fill")
+                            .font(.headline)
+                            .foregroundStyle(RainaTheme.primary)
+                        Spacer()
+                        Button("详情") {
+                            coordinator.shouldShowBathReportModal = true
+                        }
+                        .font(.caption.bold())
                         .foregroundStyle(RainaTheme.primary)
-                    Text("夜深啦宝贝，早点放下手机好好睡觉，天亮后再开启元气一天～")
+                    }
+
+                    HStack(spacing: 16) {
+                        DailyBreakdownPieChart(breakdown: breakdown)
+                            .frame(width: 82, height: 82)
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 12) {
+                                legendDot(color: Color(red: 0.18, green: 0.62, blue: 0.46), text: "准时 \(breakdown.onTime)")
+                                legendDot(color: Color(red: 0.12, green: 0.64, blue: 0.69), text: "提前 \(breakdown.early)")
+                            }
+                            HStack(spacing: 12) {
+                                legendDot(color: Color(red: 0.88, green: 0.48, blue: 0.18), text: "延迟 \(breakdown.delayed)")
+                                legendDot(color: Color(red: 0.84, green: 0.27, blue: 0.31), text: "逾期 \(breakdown.overdue)")
+                            }
+                            Text("💧 今日喝水 \(breakdown.waterCount) 次 · 共 \(breakdown.total) 项日程")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+
+                    Text("💡 \(breakdown.conciseTomorrowTip)")
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RainaTheme.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                }
+                .padding()
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+            )
+        }
+
+        // 已确认下班（且在 23 点前）：显示「下班啦～推荐花样放松活动」
+        if let record = todayWorkOff {
+            let idea = relaxIdeas[relaxIdeaIndex % relaxIdeas.count]
+            return AnyView(
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("🎉 下班啦～好好放松一下", systemImage: "sparkles")
+                            .font(.headline)
+                            .foregroundStyle(RainaTheme.primary)
+                        Spacer()
+                        Button("换一个 🎲") {
+                            relaxIdeaIndex = (relaxIdeaIndex + 1) % relaxIdeas.count
+                            SoundAndHapticManager.shared.triggerLightHaptic()
+                        }
+                        .font(.caption.bold())
+                        .buttonStyle(.bordered)
+                        .tint(RainaTheme.primary)
+                    }
+                    Text("推荐放松：\(idea)")
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                    Text("已于 \(formatTime(record.workOffTime)) 下班 · 💧 今日已喝水 \(waterCount) 次")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else if curHour < 18 && todayWorkOff == nil {
-                    Label("努力搬砖中 🧱", systemImage: "cup.and.saucer.fill")
-                        .font(.headline)
-                    Text("认真工作的宝贝最棒啦，记得多喝温水，18 点后再来看下班～")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Label("辛苦啦，下班了吗？", systemImage: "briefcase.fill")
-                        .font(.headline)
-                    if let record = todayWorkOff {
-                        Text("已于 \(formatTime(record.workOffTime)) 下班 · \(formatTime(record.showerReminderTime)) 洗澡晚报")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("21:00 起每小时主动问下班，下班 \(coordinator.store.settings.showerDelayMinutesAfterWorkOff) 分钟后喊你洗澡")
+                }
+                .padding()
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+            )
+        }
+
+        // 09:00 ~ 20:59 默认「上班中」；21:00 ~ 22:59 未下班为「努力加班中」
+        let isOvertimeWork = curHour >= 21
+        let titleText = isWeekendToday ? "🌿 周末慢享时光" : (isOvertimeWork ? "🔥 努力加班中" : "💼 上班中")
+        let subText = isWeekendToday
+            ? "周末好好充电，记得多喝温水哦 · 今日已喝 \(waterCount) 次"
+            : (isOvertimeWork
+                ? "21 点后还在坚持的你辛苦啦！记得补水 · 今日已喝 \(waterCount) 次"
+                : "9:00-21:00 专注时段，累了喝口水歇一歇 · 今日已喝 \(waterCount) 次")
+
+        return AnyView(
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(titleText)
+                            .font(.headline)
+                            .foregroundStyle(isOvertimeWork ? RainaTheme.warmAccent : .primary)
+                        Text(subText)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                }
+                HStack(spacing: 10) {
+                    Button {
+                        coordinator.incrementTodayWaterCount()
+                    } label: {
+                        Label("喝水 +1（\(waterCount)）", systemImage: "drop.fill")
+                            .font(.caption.bold())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(RainaTheme.sageGreen)
+
+                    if !isWeekendToday {
+                        Button {
+                            workOffTime = Date()
+                            showWorkOffPicker = true
+                        } label: {
+                            Label("我下班了", systemImage: "figure.walk")
+                                .font(.caption.bold())
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(RainaTheme.primary)
+                    }
+                    Spacer()
                 }
             }
-            Spacer()
-            if curHour < 8 && todayWorkOff == nil {
-                Text(RainaTheme.todayPalette.mascot)
-                    .font(.title2)
-            } else if curHour < 18 && todayWorkOff == nil {
-                Button("喝水打卡 💧") {
-                    SoundAndHapticManager.shared.triggerLightHaptic()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(RainaTheme.sageGreen)
-            } else {
-                Button(todayWorkOff == nil ? "我下班了" : "修改") {
-                    workOffTime = Date()
-                    showWorkOffPicker = true
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(RainaTheme.primary)
-            }
+            .padding()
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        )
+    }
+
+    private func legendDot(color: Color, text: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(text).font(.caption2).foregroundStyle(.primary)
         }
-        .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var todayScheduleCard: some View {
@@ -637,5 +736,56 @@ struct TodayDashboardView: View {
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
         return fmt.string(from: date)
+    }
+}
+
+/// 23 点后晚报专用：今日任务分布环形饼图（准时 / 提前 / 延迟 / 逾期）
+private struct DailyBreakdownPieChart: View {
+    let breakdown: DailyTaskBreakdown
+
+    private var slices: [(value: Double, color: Color)] {
+        [
+            (Double(breakdown.onTime),  Color(red: 0.18, green: 0.62, blue: 0.46)),
+            (Double(breakdown.early),   Color(red: 0.12, green: 0.64, blue: 0.69)),
+            (Double(breakdown.delayed), Color(red: 0.88, green: 0.48, blue: 0.18)),
+            (Double(breakdown.overdue), Color(red: 0.84, green: 0.27, blue: 0.31))
+        ].filter { $0.value > 0 }
+    }
+
+    var body: some View {
+        ZStack {
+            if slices.isEmpty {
+                Circle()
+                    .stroke(Color.secondary.opacity(0.2), lineWidth: 12)
+            } else {
+                Canvas { context, size in
+                    let total = slices.map(\.value).reduce(0, +)
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    let radius = min(size.width, size.height) / 2 - 7
+                    var startAngle = -90.0
+
+                    for slice in slices {
+                        let sweep = (slice.value / max(1, total)) * 360.0
+                        var path = Path()
+                        path.addArc(
+                            center: center,
+                            radius: radius,
+                            startAngle: .degrees(startAngle),
+                            endAngle: .degrees(startAngle + sweep),
+                            clockwise: false
+                        )
+                        context.stroke(path, with: .color(slice.color), style: StrokeStyle(lineWidth: 12, lineCap: .butt))
+                        startAngle += sweep
+                    }
+                }
+            }
+            VStack(spacing: 0) {
+                Text("\(breakdown.total)")
+                    .font(.headline.bold())
+                Text("总计")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }

@@ -309,24 +309,27 @@ struct ScheduleStartActionSheet: View {
                     .buttonStyle(.borderedProminent)
                     .tint(RainaTheme.sageGreen)
                 } else {
-                    Button {
-                        coordinator.acknowledgeStartOnTime(id: item.id)
-                        dismiss()
-                    } label: {
-                        Text("👌 知道了，按原计划按时开始")
-                            .fontWeight(.semibold)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
+                    let isDelayedOrOverdue = item.delayCount > 0 || item.isRolledOverPending || Date() >= item.startDate
+                    if !isDelayedOrOverdue {
+                        Button {
+                            coordinator.acknowledgeStartOnTime(id: item.id)
+                            dismiss()
+                        } label: {
+                            Text("👌 知道了，按原计划按时开始")
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(RainaTheme.sageGreen)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(RainaTheme.sageGreen)
 
                     Button {
                         coordinator.reminderOrchestrator.stopBurstRemindersOnly(for: item.id)
                         coordinator.startTimedTask(id: item.id)
                         dismiss()
                     } label: {
-                        Text("▶️ 现在就提前/立刻开始计时")
+                        Text("▶️ 现在开始计时")
                             .fontWeight(.semibold)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)

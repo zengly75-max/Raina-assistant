@@ -267,7 +267,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v5.6 · 6秒铃声与紧凑强连震版")
+                        Text("v6.0 · 智慧状态栏与饼图晚报版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
