@@ -80,6 +80,16 @@ public final class NutritionAndCalorieEngine {
         upsertPlan(plan)
     }
 
+    /// 手动修改今日首餐/进食起点时间：同步覆盖实际与计划首餐时间，确保停止进食截止时间立即重算
+    public func overrideFirstMealTime(_ time: Date, note: String = "") {
+        let day = calendar.startOfDay(for: time)
+        var plan = todayPlan(for: day)
+        plan.plannedFirstMealTime = time
+        plan.actualFirstMealTime = time
+        if !note.isEmpty { plan.plannedMealsNote = note }
+        upsertPlan(plan)
+    }
+
     @discardableResult
     public func logMeal(mealType: MealType, foodDescription: String, timestamp: Date = Date(), manualCalories: Int? = nil) -> MealRecord {
         let kcal = manualCalories ?? estimateCalories(for: foodDescription)

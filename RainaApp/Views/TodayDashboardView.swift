@@ -229,8 +229,9 @@ struct TodayDashboardView: View {
         let plan = coordinator.nutritionEngine.todayPlan()
         let deadline = plan.eatingWindowDeadline(windowHours: coordinator.store.settings.eatingWindowHours)
         let intake = coordinator.nutritionEngine.totalCalories(on: Date())
+        let windowHoursInt = Int(coordinator.store.settings.eatingWindowHours)
         return VStack(alignment: .leading, spacing: 6) {
-            Label("8h 进食窗", systemImage: "fork.knife")
+            Label("\(windowHoursInt)h 进食窗", systemImage: "fork.knife")
                 .font(.caption.bold())
                 .foregroundStyle(RainaTheme.sageGreen)
             if let deadline {
@@ -736,7 +737,7 @@ struct TodayDashboardView: View {
         Task {
             if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: nil, newStartDate: newStart) {
                 swipedOverdueItemId = nil
-                await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
+                await coordinator.updateScheduleAndSync(updated, showBriefToast: false, forceSyncAlarm: true)
                 coordinator.showToast("⏰ 已将「\(updated.title)」延后至 \(formatTime(updated.startDate))（累计延迟 \(updated.delayCount) 次）", durationSeconds: 5.0)
             }
         }
@@ -746,7 +747,7 @@ struct TodayDashboardView: View {
         Task {
             if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: seconds, newStartDate: nil) {
                 swipedOverdueItemId = nil
-                await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
+                await coordinator.updateScheduleAndSync(updated, showBriefToast: false, forceSyncAlarm: true)
                 let delayTip = updated.delayCount > 0 ? "（已延迟 \(updated.delayCount) 次）" : ""
                 coordinator.showToast("✅ 已将「\(updated.title)」\(label)\(delayTip)，并同步苹果日历", durationSeconds: 5.0)
             }

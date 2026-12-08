@@ -82,8 +82,8 @@ struct HealthAndDietView: View {
                     }
                 }
 
-                // 2. 今日热量与 8 小时进食窗（需求5）
-                Section("今日饮食与 8 小时进食窗") {
+                // 2. 今日热量与进食窗（动态跟随设置小时数）
+                Section("今日饮食与 \(Int(coordinator.store.settings.eatingWindowHours)) 小时进食窗") {
                     let todayIntake = coordinator.nutritionEngine.totalCalories(on: Date())
                     let deficit = coordinator.nutritionEngine.calorieDeficit(on: Date())
                     let plan = coordinator.nutritionEngine.todayPlan()
@@ -109,13 +109,13 @@ struct HealthAndDietView: View {
 
                     if let deadline = plan.eatingWindowDeadline(windowHours: coordinator.store.settings.eatingWindowHours) {
                         HStack {
-                            Label("8 小时进食截止时间", systemImage: "timer")
+                            Label("\(Int(coordinator.store.settings.eatingWindowHours)) 小时进食截止时间", systemImage: "timer")
                             Spacer()
                             Text(formatTime(deadline))
                                 .bold()
                                 .foregroundStyle(.teal)
                             Button("修改") {
-                                editFirstMealTime = plan.plannedFirstMealTime ?? Date()
+                                editFirstMealTime = plan.actualFirstMealTime ?? plan.plannedFirstMealTime ?? Date()
                                 showEatingWindowSheet = true
                             }
                             .font(.caption.bold())
@@ -283,7 +283,7 @@ struct HealthAndDietView: View {
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("保存") {
-                                coordinator.nutritionEngine.setPlannedFirstMeal(time: editFirstMealTime, note: "手动修改首餐时间")
+                                coordinator.nutritionEngine.overrideFirstMealTime(editFirstMealTime, note: "手动修改首餐时间")
                                 if let deadline = coordinator.nutritionEngine.todayPlan().eatingWindowDeadline(windowHours: coordinator.store.settings.eatingWindowHours) {
                                     Task {
                                         await coordinator.reminderOrchestrator.scheduleEatingWindowDeadlineReminder(
@@ -291,8 +291,8 @@ struct HealthAndDietView: View {
                                             settings: coordinator.store.settings
                                         )
                                     }
+                                    coordinator.showToast("✅ 已更新首餐时间，新截止时间：\(formatTime(deadline))", durationSeconds: 5.0)
                                 }
-                                coordinator.showToast("✅ 已更新今日进食起点时间", durationSeconds: 4.0)
                                 showEatingWindowSheet = false
                             }
                         }

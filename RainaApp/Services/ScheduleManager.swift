@@ -139,11 +139,14 @@ public final class ScheduleManager {
             item.startDate = newStartDate
             item.endDate = newStartDate.addingTimeInterval(duration)
         } else if let delaySeconds {
-            item.startDate = item.startDate.addingTimeInterval(delaySeconds)
-            item.endDate = item.endDate.addingTimeInterval(delaySeconds)
+            // 逾期未开始的任务向后延迟时，以“当前时刻”为基准顺延（而非以已过去的原计划时间相加）
+            let baseStart = (delaySeconds > 0 && item.startDate < Date()) ? Date() : item.startDate
+            item.startDate = baseStart.addingTimeInterval(delaySeconds)
+            item.endDate = item.startDate.addingTimeInterval(duration)
         } else {
-            item.startDate = item.startDate.addingTimeInterval(1800)
-            item.endDate = item.endDate.addingTimeInterval(1800)
+            let baseStart = max(item.startDate, Date())
+            item.startDate = baseStart.addingTimeInterval(1800)
+            item.endDate = item.startDate.addingTimeInterval(duration)
         }
         if item.startDate > oldStart {
             if item.initialPlannedStartDate == nil {
