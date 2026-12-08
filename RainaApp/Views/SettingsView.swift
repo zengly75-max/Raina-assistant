@@ -267,7 +267,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v5.3 · 精准睡眠检测版")
+                        Text("v5.4 · 准时开始即同步进行中版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {

@@ -98,9 +98,8 @@ public final class RainaAssistantCoordinator {
                             await self.toggleScheduleComplete(id: uuid)
                         }
                     case "ACTION_ACK_ON_TIME":
-                        // 知道了，按原计划时间按时开始：立即停止后续连环震动/提醒，不改时间
-                        self.reminderOrchestrator.stopBurstRemindersOnly(for: uuid)
-                        self.showToast("👌 收到，保持「\(item.title)」按原计划时间开始")
+                        // 按原计划准时开始：立即清除旧提醒并直接同步为进行中（记录 actualStartTime = startDate）
+                        self.acknowledgeStartOnTime(id: uuid)
                     case "ACTION_TIMED_START":
                         self.reminderOrchestrator.stopBurstRemindersOnly(for: uuid)
                         self.startTimedTask(id: uuid)
@@ -445,6 +444,22 @@ public final class RainaAssistantCoordinator {
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
         showToast("⏰ 已延迟 \(mins) 分钟至 \(fmt.string(from: updated.startDate))，原时间不再重复提醒", durationSeconds: 5.0)
+    }
+
+    /// 弹窗选「按原计划准时开始」：清除旧提醒并写入 actualStartTime = startDate，让 App 立刻同步为进行中
+    @MainActor
+    public func acknowledgeStartOnTime(id: UUID) {
+        guard let idx = store.schedules.firstIndex(where: { $0.id == id }) else { return }
+        reminderOrchestrator.stopBurstRemindersOnly(for: id)
+        store.schedules[idx].actualStartTime = store.schedules[idx].startDate
+        store.schedules[idx].actualEndTime = nil
+        store.schedules[idx].isRolledOverPending = false
+        store.schedules[idx].updatedAt = Date()
+        store.saveSchedules()
+        SoundAndHapticManager.shared.triggerLightHaptic()
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        showToast("▶️ 「\(store.schedules[idx].title)」已同步为进行中（\(fmt.string(from: store.schedules[idx].startDate)) 准时开始）", durationSeconds: 5.0)
     }
 
     /// 计时任务：记录实际开始时间，并立即清除通知中心里前面已弹出的旧开始/连环提醒

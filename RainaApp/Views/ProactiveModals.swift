@@ -310,8 +310,7 @@ struct ScheduleStartActionSheet: View {
                     .tint(RainaTheme.sageGreen)
                 } else {
                     Button {
-                        coordinator.reminderOrchestrator.stopBurstRemindersOnly(for: item.id)
-                        coordinator.showToast("👌 收到，保持「\(item.title)」按原计划时间开始")
+                        coordinator.acknowledgeStartOnTime(id: item.id)
                         dismiss()
                     } label: {
                         Text("👌 知道了，按原计划按时开始")
