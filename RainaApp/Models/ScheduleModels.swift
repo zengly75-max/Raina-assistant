@@ -34,13 +34,13 @@ public enum SoundOption: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .defaultChime: return "清脆风铃（10秒）"
-        case .crispMarimba: return "轻快木琴（10秒）"
-        case .morningBird: return "晨间竖琴（10秒）"
-        case .gentleBell: return "温柔钢琴（10秒）"
-        case .crystalBox: return "水晶八音盒（10秒）"
-        case .urgentAlarm: return "紧急清亮闹铃（10秒）"
-        case .muted: return "静音（震动3次）"
+        case .defaultChime: return "清脆风铃（6秒）"
+        case .crispMarimba: return "轻快木琴（6秒）"
+        case .morningBird: return "晨间竖琴（6秒）"
+        case .gentleBell: return "温柔钢琴（6秒）"
+        case .crystalBox: return "水晶八音盒（6秒）"
+        case .urgentAlarm: return "紧急清亮闹铃（6秒）"
+        case .muted: return "静音（强连震3次）"
         }
     }
 

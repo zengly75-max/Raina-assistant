@@ -230,15 +230,15 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
                 timeSensitive: true,
                 categoryIdentifier: notifCategory
             )
-            // 如果用户设置了静音多次震动（>=2次），在 +6 秒补发一次二次轻震动确保不漏看
+            // 如果用户设置了静音多次震动（>=2次），紧凑 2 秒间隔连续震动（0s/+2s/+4s...），震感最明显
             if settings.autoVibrateWhenSilent && settings.silentVibrationCount >= 2 {
-                let extraCount = min(3, settings.silentVibrationCount - 1)
+                let extraCount = min(5, settings.silentVibrationCount - 1)
                 for idx in 1...extraCount {
                     await scheduleLocalNotification(
                         identifier: "schedule-\(item.id.uuidString)-burst-\(idx)",
                         title: notifTitle,
                         body: "（持续提醒 \(idx + 1)）\(notifBody)",
-                        triggerDate: baseTrigger.addingTimeInterval(TimeInterval(idx * 6)),
+                        triggerDate: baseTrigger.addingTimeInterval(TimeInterval(idx * 2)),
                         settings: settings,
                         soundOverride: sound,
                         timeSensitive: true,
@@ -535,7 +535,7 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
         event.title = item.title
         event.startDate = item.startDate
-        event.endDate = item.endDate
+        event.endDate = (item.kind == .instant) ? item.startDate.addingTimeInterval(60) : item.endDate
         event.notes = item.notes
         event.alarms = [EKAlarm(relativeOffset: -TimeInterval(leadMinutes * 60))]
 
