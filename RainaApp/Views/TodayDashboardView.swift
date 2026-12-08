@@ -474,13 +474,20 @@ struct TodayDashboardView: View {
                                             .foregroundStyle(RainaTheme.sageGreen)
                                     }
                                 } else if isPendingRollover {
-                                    Text("📌 昨日逾期 · 待处理（已平移至今日 00:00）")
+                                    let origStr = formatTime(item.initialPlannedStartDate ?? item.startDate)
+                                    Text("📌 昨日逾期待处理（原 \(origStr)→今日00:00）")
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(.red)
                                 } else if let overStart = overdueMins, isOverdueNotStarted {
-                                    Text("⏰ 已逾期 \(overStart) 分钟未开始（原定 \(formatTime(item.startDate))）· 左滑可删除")
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.red)
+                                    if let orig = item.initialPlannedStartDate, abs(orig.timeIntervalSince(item.startDate)) >= 60 {
+                                        Text("⏰ 逾期 \(overStart) 分钟未开始，\(formatTime(orig))→\(formatTime(item.startDate))")
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(.red)
+                                    } else {
+                                        Text("⏰ 逾期 \(overStart) 分钟未开始（原 \(formatTime(item.startDate))）")
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(.red)
+                                    }
                                 } else if let startedAt = item.actualStartTime {
                                     if let overEnd = overtimeMins {
                                         Text("⚠️ 进行中 · 已超时 \(overEnd) 分钟（\(formatTime(startedAt)) 开始）")
@@ -492,13 +499,25 @@ struct TodayDashboardView: View {
                                             .foregroundStyle(RainaTheme.warmAccent)
                                     }
                                 } else if item.kind == .instant {
-                                    Text("⚡ 提醒时间 \(formatTime(item.startDate))")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    if let orig = item.initialPlannedStartDate, abs(orig.timeIntervalSince(item.startDate)) >= 60 {
+                                        Text("⚡ 提醒 \(formatTime(item.startDate))（原 \(formatTime(orig))→\(formatTime(item.startDate))）")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    } else {
+                                        Text("⚡ 提醒时间 \(formatTime(item.startDate))")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 } else {
-                                    Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))（计划 \(item.plannedDurationMinutes)m）")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    if let orig = item.initialPlannedStartDate, abs(orig.timeIntervalSince(item.startDate)) >= 60 {
+                                        Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))（原 \(formatTime(orig))→\(formatTime(item.startDate))）")
+                                            .font(.caption)
+                                            .foregroundStyle(RainaTheme.warmAccent)
+                                    } else {
+                                        Text("\(formatTime(item.startDate)) - \(formatTime(item.endDate))（计划 \(item.plannedDurationMinutes)m）")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             .contentShape(Rectangle())
@@ -603,10 +622,12 @@ struct TodayDashboardView: View {
                                 }
 
                                 Menu {
+                                    Button("延后到 15 分钟后") { postponeToNowPlus(item, minutes: 15) }
                                     Button("延后到 30 分钟后") { postponeToNowPlus(item, minutes: 30) }
                                     Button("延后到 1 小时后") { postponeToNowPlus(item, minutes: 60) }
                                     Button("延后到 2 小时后") { postponeToNowPlus(item, minutes: 120) }
                                     Button("延后到明天此时") { shiftTodaySchedule(item, seconds: 86400, label: "延后到明天") }
+                                    Button("自选新计划时间…") { editingScheduleItem = item }
                                 } label: {
                                     Label("延后", systemImage: "forward.fill")
                                         .font(.caption2.weight(.semibold))

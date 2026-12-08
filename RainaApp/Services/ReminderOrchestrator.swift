@@ -546,7 +546,14 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         event.title = item.title
         event.startDate = item.startDate
         event.endDate = (item.kind == .instant) ? item.startDate.addingTimeInterval(60) : item.endDate
-        event.notes = item.notes
+        if item.delayCount > 0, let orig = item.initialPlannedStartDate {
+            let fmt = DateFormatter()
+            fmt.dateFormat = "HH:mm"
+            let delayNote = "原计划 \(fmt.string(from: orig))→最新 \(fmt.string(from: item.startDate))（已延迟 \(item.delayCount) 次）"
+            event.notes = item.notes.isEmpty ? delayNote : "\(item.notes)\n\(delayNote)"
+        } else {
+            event.notes = item.notes
+        }
         event.alarms = [EKAlarm(relativeOffset: -TimeInterval(leadMinutes * 60))]
 
         if let ekRecurrence = mapRecurrenceRule(item.recurrence, intervalDays: item.recurrenceIntervalDays) {
