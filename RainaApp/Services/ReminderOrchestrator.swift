@@ -190,6 +190,19 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
         let baseTrigger = max(now.addingTimeInterval(2), triggerDate)
 
+        // 如果是周期性重复任务（每天/每周/工作日/周末/每月），额外注册系统级循环重复通知，确保每周/每天都能准点自动响铃
+        if item.recurrence != .none && item.recurrence != .everyNDays {
+            await scheduleRecurringCalendarNotifications(
+                for: item,
+                triggerDate: triggerDate,
+                title: notifTitle,
+                body: notifBody,
+                categoryIdentifier: notifCategory,
+                settings: settings,
+                soundOverride: sound
+            )
+        }
+
         if isUrgentAlarm {
             // 紧急事项/闹钟模式：1 分钟内密集连环 8 波强响铃/强震动提醒（每 8 秒一次，持续约 1 分钟）
             let burstOffsets: [TimeInterval] = [0, 8, 16, 24, 32, 40, 48, 56]
@@ -265,13 +278,80 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         var ids = [
             "schedule-\(id.uuidString)",
             "alarm-\(id.uuidString)",
-            "end-check-\(id.uuidString)"
+            "end-check-\(id.uuidString)",
+            "schedule-\(id.uuidString)-rec"
         ]
         for idx in 1...10 {
             ids.append("schedule-\(id.uuidString)-burst-\(idx)")
         }
+        for wd in 1...7 {
+            ids.append("schedule-\(id.uuidString)-rec-\(wd)")
+        }
         notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
         notificationCenter.removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    /// 为每天/每周/工作日/周末/每月日程注册真正的系统级循环重复通知
+    private func scheduleRecurringCalendarNotifications(
+        for item: ScheduleItem,
+        triggerDate: Date,
+        title: String,
+        body: String,
+        categoryIdentifier: String,
+        settings: AppSettings,
+        soundOverride: SoundOption?
+    ) async {
+        let cal = Calendar.current
+        let hm = cal.dateComponents([.hour, .minute, .weekday, .day], from: triggerDate)
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.categoryIdentifier = categoryIdentifier
+        content.interruptionLevel = .timeSensitive
+        content.sound = resolvedNotificationSound(settings: settings, overrideSound: soundOverride)
+
+        switch item.recurrence {
+        case .daily:
+            var comps = DateComponents()
+            comps.hour = hm.hour
+            comps.minute = hm.minute
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+            try? await notificationCenter.add(UNNotificationRequest(identifier: "schedule-\(item.id.uuidString)-rec", content: content, trigger: trigger))
+        case .weekly:
+            var comps = DateComponents()
+            comps.weekday = hm.weekday
+            comps.hour = hm.hour
+            comps.minute = hm.minute
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+            try? await notificationCenter.add(UNNotificationRequest(identifier: "schedule-\(item.id.uuidString)-rec", content: content, trigger: trigger))
+        case .weekdays:
+            for wd in 2...6 {
+                var comps = DateComponents()
+                comps.weekday = wd
+                comps.hour = hm.hour
+                comps.minute = hm.minute
+                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+                try? await notificationCenter.add(UNNotificationRequest(identifier: "schedule-\(item.id.uuidString)-rec-\(wd)", content: content, trigger: trigger))
+            }
+        case .weekends:
+            for wd in [1, 7] {
+                var comps = DateComponents()
+                comps.weekday = wd
+                comps.hour = hm.hour
+                comps.minute = hm.minute
+                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+                try? await notificationCenter.add(UNNotificationRequest(identifier: "schedule-\(item.id.uuidString)-rec-\(wd)", content: content, trigger: trigger))
+            }
+        case .monthly:
+            var comps = DateComponents()
+            comps.day = hm.day
+            comps.hour = hm.hour
+            comps.minute = hm.minute
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+            try? await notificationCenter.add(UNNotificationRequest(identifier: "schedule-\(item.id.uuidString)-rec", content: content, trigger: trigger))
+        default:
+            break
+        }
     }
 
     /// 同步完成状态到苹果日历（完成后在日历标题前加 ✅ 便于桌面小组件直观查看，取消完成则还原）

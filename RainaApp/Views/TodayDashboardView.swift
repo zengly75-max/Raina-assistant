@@ -489,9 +489,20 @@ struct TodayDashboardView: View {
                             }
                             .padding(.leading, 26)
                         }
-                        // 状态 2：昨日 0 点平移待处理 或 今日逾期未开始 → 仅提供延后 / 取消 / 补录完成（支持右划展开强调）
+                        // 状态 2：昨日 0 点平移待处理 或 今日逾期未开始 → 现在开始 / 延后 / 已完成(填耗时)（左滑可删除）
                         else if isPendingRollover || isOverdueNotStarted {
                             HStack(spacing: 8) {
+                                Button {
+                                    coordinator.startTimedTask(id: item.id)
+                                } label: {
+                                    Label("现在开始", systemImage: "play.fill")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(RainaTheme.primary.opacity(0.16), in: Capsule())
+                                        .foregroundStyle(RainaTheme.primary)
+                                }
+
                                 Menu {
                                     Button("延后到 30 分钟后") { postponeToNowPlus(item, minutes: 30) }
                                     Button("延后到 1 小时后") { postponeToNowPlus(item, minutes: 60) }

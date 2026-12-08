@@ -229,6 +229,10 @@ private struct ScheduleRowView: View {
                     Text("✅ 实耗 \(actualMins) 分钟（计划 \(item.plannedDurationMinutes) 分钟）")
                         .font(.subheadline)
                         .foregroundStyle(RainaTheme.sageGreen)
+                } else if item.kind == .instant {
+                    Text("⚡ 提醒时间 \(formatTime(item.startDate))")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 } else if !item.isCompleted, let startedAt = item.actualStartTime {
                     if let over = item.overtimeMinutes() {
                         Text("⚠️ 进行中 · 已超时 \(over)m（\(formatTime(startedAt)) 开始）")
@@ -300,6 +304,15 @@ struct ScheduleEditorSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: item.kind) { _, newKind in
+                        if newKind == .instant {
+                            item.endDate = item.startDate.addingTimeInterval(5 * 60)
+                            durationText = "5"
+                        } else {
+                            let mins = max(5, Int(durationText.trimmingCharacters(in: .whitespaces)) ?? 30)
+                            item.endDate = item.startDate.addingTimeInterval(TimeInterval(mins * 60))
+                        }
+                    }
                     Picker("日历分色分类", selection: $item.category) {
                         ForEach(ScheduleCategory.allCases) { cat in
                             Text(cat.displayName).tag(cat)
@@ -467,6 +480,8 @@ struct ScheduleEditorSheet: View {
                         }
                         if item.kind == .timedTask {
                             item.endDate = item.startDate.addingTimeInterval(TimeInterval(parsedDurationMinutes * 60))
+                        } else {
+                            item.endDate = item.startDate.addingTimeInterval(5 * 60)
                         }
                         if useCustomLead {
                             let leadVal = max(0, Int(customLeadText.trimmingCharacters(in: .whitespaces)) ?? 0)
@@ -546,6 +561,8 @@ struct VoiceScheduleConfirmSheet: View {
         if items[selectedIndex].kind == .timedTask {
             let mins = max(1, Int(durationText.trimmingCharacters(in: .whitespaces)) ?? items[selectedIndex].plannedDurationMinutes)
             items[selectedIndex].endDate = items[selectedIndex].startDate.addingTimeInterval(TimeInterval(mins * 60))
+        } else {
+            items[selectedIndex].endDate = items[selectedIndex].startDate.addingTimeInterval(5 * 60)
         }
         if useCustomLead {
             items[selectedIndex].leadMinutesOverride = max(0, Int(customLeadText.trimmingCharacters(in: .whitespaces)) ?? 0)
