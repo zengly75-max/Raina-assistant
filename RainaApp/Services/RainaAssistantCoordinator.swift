@@ -314,16 +314,11 @@ public final class RainaAssistantCoordinator {
                 }
             }
             if let updated = scheduleManager.postponeSchedule(id: target.id, delaySeconds: delaySeconds, newStartDate: resolvedNewDate) {
-                let newId = await reminderOrchestrator.scheduleReminder(for: updated, settings: store.settings)
-                if let newId, newId != updated.appleCalendarEventId {
-                    var copy = updated
-                    copy.appleCalendarEventId = newId
-                    scheduleManager.updateSchedule(copy)
-                }
+                await updateScheduleAndSync(updated, showBriefToast: false, forceSyncAlarm: true)
                 let fmt = DateFormatter()
                 fmt.dateFormat = "MM-dd HH:mm"
                 let verb = (delaySeconds ?? 1) < 0 ? "提前" : "推迟"
-                assistantFeedback = "✅ 已将「\(updated.title)」\(verb)到 \(fmt.string(from: updated.startDate))，并同步苹果日历。"
+                assistantFeedback = "✅ 已将「\(updated.title)」\(verb)到 \(fmt.string(from: updated.startDate))，已同步日历与提醒。"
             }
 
         case .editSchedule(let keyword, let newTitle, let newDate, let newDurationSeconds, let newLeadMinutes):
@@ -410,10 +405,12 @@ public final class RainaAssistantCoordinator {
         }
     }
 
-    /// 统一更新日程并同步通知与苹果日历（方案 B：若带闹钟日程修改了开始时间，自动同步写入新系统闹钟）
+    /// 统一更新日程并同步通知与苹果日历（方案 B：若带闹钟日程修改了开始时间或刚开启闹钟，自动同步写入新系统闹钟）
     @MainActor
     public func updateScheduleAndSync(_ updated: ScheduleItem, showBriefToast: Bool = true, forceSyncAlarm: Bool = false) async {
-        let previousStart = store.schedules.first(where: { $0.id == updated.id })?.startDate
+        let oldItem = store.schedules.first(where: { $0.id == updated.id })
+        let previousStart = oldItem?.startDate
+        let previousMode = oldItem.map { $0.reminderModeOverride ?? store.settings.defaultReminderMode }
         var working = updated
         scheduleManager.updateSchedule(working)
         if let eventId = await reminderOrchestrator.scheduleReminder(for: working, settings: store.settings),
@@ -425,10 +422,12 @@ public final class RainaAssistantCoordinator {
             let calNote = reminderOrchestrator.hasCalendarFullAccess ? "，已同步苹果日历" : ""
             showToast("✅ 已更新「\(working.title)」（\(working.plannedDurationMinutes)分钟）\(calNote)", durationSeconds: 5.0)
         }
-        // 方案 B：若该日程启用了闹钟且开始时间发生变化，自动联动快捷指令写入新时间系统闹钟
+        // 方案 B：若该日程启用了闹钟（或重要优先）且开始时间发生变化/刚切到闹钟模式，自动联动快捷指令写入新时间系统闹钟
         let effectiveMode = working.reminderModeOverride ?? store.settings.defaultReminderMode
-        let timeChanged = forceSyncAlarm || (previousStart.map { abs(working.startDate.timeIntervalSince($0)) >= 60 } ?? false)
-        if effectiveMode == .alarmTimer, !working.isCompleted, timeChanged {
+        let isAlarmTracked = (effectiveMode == .alarmTimer || working.category == .priority)
+        let timeChanged = forceSyncAlarm || (previousStart.map { abs(working.startDate.timeIntervalSince($0)) >= 30 } ?? false)
+        let newlyEnabledAlarm = (previousMode != .alarmTimer && effectiveMode == .alarmTimer)
+        if isAlarmTracked, !working.isCompleted, (timeChanged || newlyEnabledAlarm) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 self.reminderOrchestrator.triggerSystemAlarmShortcut(title: working.title, date: working.startDate)
             }

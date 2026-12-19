@@ -157,10 +157,17 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
     // MARK: - 日程提醒调度（三种方式 + 工作日/周末/单条覆盖）
 
     public func scheduleReminder(for item: ScheduleItem, settings: AppSettings) async -> String? {
-        guard settings.enableScheduleDueReminder, !item.isCompleted else { return item.appleCalendarEventId }
+        let leadMinutes = item.leadMinutesOverride ?? settings.defaultLeadMinutes(for: item.startDate, category: item.category)
+        // 无论提醒开关状态如何，只要未完成就始终优先把最新计划时间同步更新到苹果日历
+        let syncedCalendarEventId: String? = item.isCompleted
+            ? item.appleCalendarEventId
+            : await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
+
+        guard settings.enableScheduleDueReminder, !item.isCompleted else {
+            return syncedCalendarEventId
+        }
 
         let mode = item.reminderModeOverride ?? settings.defaultReminderMode
-        let leadMinutes = item.leadMinutesOverride ?? settings.defaultLeadMinutes(for: item.startDate, category: item.category)
         let sound = item.soundOverride ?? settings.selectedSound
         let triggerDate = item.startDate.addingTimeInterval(-TimeInterval(leadMinutes * 60))
 
@@ -171,9 +178,6 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         if item.kind == .timedTask && settings.enableScheduleEndCheck && item.endDate > Date() {
             await scheduleEndCheckNotification(for: item, settings: settings, soundOverride: sound)
         }
-
-        // 3. 默认所有新建/更新的日程全部静默同步苹果日历（桌面日历小组件实时同步，无需再次确认）
-        let syncedCalendarEventId = await upsertAppleCalendarEvent(item: item, leadMinutes: leadMinutes)
 
         // 如果开始时间已经过去（比如任务进行中只修改了结束时长），不再重发过期的开始提醒
         let now = Date()
@@ -530,42 +534,54 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         let granted = await requestCalendarPermission()
         guard granted else { return item.appleCalendarEventId }
 
+        eventStore.refreshSourcesIfNecessary()
         let targetCalendar = calendarForCategory(item.category)
             ?? eventStore.defaultCalendarForNewEvents
             ?? eventStore.calendars(for: .event).first(where: { $0.allowsContentModifications })
         guard let targetCalendar else { return item.appleCalendarEventId }
 
-        let event: EKEvent
-        if let existingId = item.appleCalendarEventId, let found = eventStore.event(withIdentifier: existingId) {
-            event = found
-        } else {
-            event = EKEvent(eventStore: eventStore)
-        }
-        event.calendar = targetCalendar
-
-        event.title = item.title
-        event.startDate = item.startDate
-        event.endDate = (item.kind == .instant) ? item.startDate.addingTimeInterval(60) : item.endDate
-        if item.delayCount > 0, let orig = item.initialPlannedStartDate {
-            let fmt = DateFormatter()
-            fmt.dateFormat = "HH:mm"
-            let delayNote = "原计划 \(fmt.string(from: orig))→最新 \(fmt.string(from: item.startDate))（已延迟 \(item.delayCount) 次）"
-            event.notes = item.notes.isEmpty ? delayNote : "\(item.notes)\n\(delayNote)"
-        } else {
-            event.notes = item.notes
-        }
-        event.alarms = [EKAlarm(relativeOffset: -TimeInterval(leadMinutes * 60))]
-
-        if let ekRecurrence = mapRecurrenceRule(item.recurrence, intervalDays: item.recurrenceIntervalDays) {
-            event.recurrenceRules = [ekRecurrence]
-        } else {
-            event.recurrenceRules = nil
+        func populate(_ ev: EKEvent) {
+            ev.calendar = targetCalendar
+            ev.title = item.title
+            ev.startDate = item.startDate
+            ev.endDate = (item.kind == .instant) ? item.startDate.addingTimeInterval(60) : max(item.startDate.addingTimeInterval(60), item.endDate)
+            if item.delayCount > 0, let orig = item.initialPlannedStartDate {
+                let fmt = DateFormatter()
+                fmt.dateFormat = "HH:mm"
+                let delayNote = "原计划 \(fmt.string(from: orig))→最新 \(fmt.string(from: item.startDate))（已延迟 \(item.delayCount) 次）"
+                ev.notes = item.notes.isEmpty ? delayNote : "\(item.notes)\n\(delayNote)"
+            } else {
+                ev.notes = item.notes
+            }
+            ev.alarms = [EKAlarm(relativeOffset: -TimeInterval(leadMinutes * 60))]
+            if let ekRecurrence = mapRecurrenceRule(item.recurrence, intervalDays: item.recurrenceIntervalDays) {
+                ev.recurrenceRules = [ekRecurrence]
+            } else {
+                ev.recurrenceRules = nil
+            }
         }
 
         let span: EKSpan = item.recurrence == .none ? .thisEvent : .futureEvents
+
+        if let existingId = item.appleCalendarEventId,
+           let found = eventStore.event(withIdentifier: existingId) {
+            // 若跨子日历变更分类，或原地保存抛错（iCloud/CalDAV 限制），自动删旧建新确保 100% 写入新时间
+            if found.calendar.calendarIdentifier != targetCalendar.calendarIdentifier {
+                try? eventStore.remove(found, span: span, commit: true)
+            } else {
+                populate(found)
+                if (try? eventStore.save(found, span: span, commit: true)) != nil {
+                    return found.eventIdentifier
+                }
+                try? eventStore.remove(found, span: span, commit: true)
+            }
+        }
+
+        let freshEvent = EKEvent(eventStore: eventStore)
+        populate(freshEvent)
         do {
-            try eventStore.save(event, span: span, commit: true)
-            return event.eventIdentifier
+            try eventStore.save(freshEvent, span: .thisEvent, commit: true)
+            return freshEvent.eventIdentifier
         } catch {
             return item.appleCalendarEventId
         }

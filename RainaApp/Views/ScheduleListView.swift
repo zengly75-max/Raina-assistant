@@ -131,7 +131,7 @@ private struct DailyScheduleDetailView: View {
                                 Button {
                                     Task {
                                         if let updated = coordinator.scheduleManager.postponeSchedule(id: item.id, delaySeconds: 1800, newStartDate: nil) {
-                                            await coordinator.updateScheduleAndSync(updated, showBriefToast: false)
+                                            await coordinator.updateScheduleAndSync(updated, showBriefToast: false, forceSyncAlarm: true)
                                             coordinator.showToast("⏰ 已将「\(updated.title)」推迟 30 分钟，并同步日历", durationSeconds: 5.0)
                                         }
                                     }

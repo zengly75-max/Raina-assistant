@@ -267,7 +267,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v6.2 · 进食窗联动与闹钟同步版")
+                        Text("v6.3 · 日历与系统闹钟全入口同步版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
