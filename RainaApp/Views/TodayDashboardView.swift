@@ -347,8 +347,8 @@ struct TodayDashboardView: View {
             )
         }
 
-        // 已确认下班（且在 23 点前）：显示「下班啦～推荐花样放松活动」
-        if let record = todayWorkOff {
+        // 仅工作日已确认下班（且在 23 点前）：显示「下班啦～推荐花样放松活动」
+        if !isWeekendToday, let record = todayWorkOff {
             let idea = relaxIdeas[relaxIdeaIndex % relaxIdeas.count]
             return AnyView(
                 VStack(alignment: .leading, spacing: 8) {
@@ -381,8 +381,8 @@ struct TodayDashboardView: View {
             )
         }
 
-        // 09:00 ~ 20:59 默认「上班中」；21:00 ~ 22:59 未下班为「努力加班中」
-        let isOvertimeWork = curHour >= 21
+        // 09:00 ~ 20:59 默认「上班中」；21:00 ~ 22:59 未下班为「努力加班中」；周末始终「周末慢享时光」
+        let isOvertimeWork = !isWeekendToday && curHour >= 21
         let titleText = isWeekendToday ? "🌿 周末慢享时光" : (isOvertimeWork ? "🔥 努力加班中" : "💼 上班中")
         let subText = isWeekendToday
             ? "周末好好充电，记得多喝温水哦 · 今日已喝 \(waterCount) 次"

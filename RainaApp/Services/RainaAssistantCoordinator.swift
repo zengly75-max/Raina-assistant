@@ -169,7 +169,9 @@ public final class RainaAssistantCoordinator {
             } else if identifier.contains("shower") || identifier.contains("23pm") {
                 self.shouldShowBathReportModal = true
             } else if identifier.contains("workoff") {
-                if !self.isTodayWorkOffConfirmed && !self.isTodayAllMealsConfirmed {
+                let wd = Calendar.current.component(.weekday, from: Date())
+                let isWeekend = (wd == 1 || wd == 7)
+                if !isWeekend && !self.isTodayWorkOffConfirmed && !self.isTodayAllMealsConfirmed {
                     self.shouldShowEveningCaloriePrompt = true
                 }
             }

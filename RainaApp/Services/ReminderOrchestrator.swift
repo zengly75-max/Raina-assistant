@@ -18,12 +18,19 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         notificationCenter.delegate = self
     }
 
-    // 前台时也强制弹出通知横幅与声音，不被系统吞掉
+    // 前台时也强制弹出通知横幅与声音，不被系统吞掉（周末自动静默拦截任何残留的下班询问通知）
     public func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        let id = notification.request.identifier
+        let wd = Calendar.current.component(.weekday, from: Date())
+        let isWeekend = (wd == 1 || wd == 7)
+        if isWeekend && id.contains("workoff") {
+            completionHandler([])
+            return
+        }
         completionHandler([.banner, .sound, .list, .badge])
     }
 
@@ -433,10 +440,12 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         if !staleIds.isEmpty {
             notificationCenter.removePendingNotificationRequests(withIdentifiers: staleIds)
         }
+        let todayWeekday = cal.component(.weekday, from: now)
+        let isTodayWeekend = (todayWeekday == 1 || todayWeekday == 7)
         if isTodayWakeupConfirmed {
             cancelTodayMorningReminders()
         }
-        if isTodayWorkOffConfirmed {
+        if isTodayWorkOffConfirmed || isTodayWeekend {
             cancelTodayWorkOffReminders()
         }
 

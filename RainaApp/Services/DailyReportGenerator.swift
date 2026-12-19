@@ -99,7 +99,10 @@ public enum DailyReportGenerator {
         let minC = settings.dailyCalorieMin
         let maxC = settings.dailyCalorieMax
         if intake == 0 {
-            return "今天还没记录饮食哦，下班后语音跟我说说大概吃了什么，我帮你估算一下是否在 \(minC)-\(maxC) 大卡区间内～"
+            let wd = Calendar.current.component(.weekday, from: Date())
+            let isWeekend = (wd == 1 || wd == 7)
+            let whenText = isWeekend ? "晚上" : "下班后"
+            return "今天还没记录饮食哦，\(whenText)语音跟我说说大概吃了什么，我帮你估算一下是否在 \(minC)-\(maxC) 大卡区间内～"
         }
         if intake < minC {
             return "今天大概摄入 \(intake) 大卡，比 \(minC)-\(maxC) 大卡稍微少了点哦，心疼你饿着，明天记得多补点优质蛋白和一口好碳水！"
@@ -126,8 +129,10 @@ public enum DailyReportGenerator {
         let advice = nextDayDietAdvice(intake: intake, settings: store.settings)
         let workOff = store.workOffRecords.first { calendar.isDate($0.date, inSameDayAs: date) }
 
+        let wd = calendar.component(.weekday, from: date)
+        let isWeekend = (wd == 1 || wd == 7)
         var lines: [String] = []
-        lines.append("宝贝，忙碌了一整天辛苦啦 💛")
+        lines.append(isWeekend ? "宝贝，周末过得开心吗？好好享受休息时光 💛" : "宝贝，忙碌了一整天辛苦啦 💛")
 
         if totalCount > 0 {
             let praise = completedCount == totalCount ? "每一件都稳稳拿下，你也太棒了吧！" : "没做完的咱放明天，你已经足够努力啦。"
@@ -148,7 +153,7 @@ public enum DailyReportGenerator {
         }
         lines.append("🥗 \(advice)")
 
-        if let workOff {
+        if !isWeekend, let workOff {
             let fmt = DateFormatter()
             fmt.dateFormat = "HH:mm"
             lines.append("🛁 从 \(fmt.string(from: workOff.workOffTime)) 下班到现在已经放松一会儿啦，快去洗个热乎乎的澡，把一天的疲惫全冲掉，换上软软的睡衣早点钻被窝，晚安抱抱 🌙")
