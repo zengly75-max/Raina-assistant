@@ -114,16 +114,16 @@ public enum RainaTheme {
             cardBackground: adaptiveColor(light: (0.992, 0.992, 0.984), dark: (0.129, 0.145, 0.165)),
             cardBorder: adaptiveColor(light: (0.835, 0.867, 0.902), dark: (0.215, 0.250, 0.295))
         ),
-        // 8. 覆盆子开心果（时尚拼色）：开心果灰绿 × 覆盆子梅红
+        // 8. 波尔多丝绒（法式复古拼色）：低饱和波尔多酒红 × 复古香槟金
         DailyPalette(
-            id: 7, emoji: "🫐", mascot: "🧁", sticker: "💚🍓", name: "覆盆子开心果", subtitle: "Pistachio & Berry · Bistro",
-            primary: Color(red: 0.435, green: 0.549, blue: 0.427),
-            secondary: Color(red: 0.565, green: 0.667, blue: 0.545),
-            warmAccent: Color(red: 0.733, green: 0.369, blue: 0.463),
-            pageBgTop: adaptiveColor(light: (0.949, 0.965, 0.937), dark: (0.094, 0.110, 0.094)),
-            pageBgBottom: adaptiveColor(light: (0.957, 0.910, 0.922), dark: (0.110, 0.086, 0.094)),
-            cardBackground: adaptiveColor(light: (0.992, 0.992, 0.988), dark: (0.137, 0.153, 0.137)),
-            cardBorder: adaptiveColor(light: (0.855, 0.886, 0.839), dark: (0.235, 0.265, 0.225))
+            id: 7, emoji: "🍷", mascot: "🎀", sticker: "🍒✨", name: "波尔多丝绒", subtitle: "Bordeaux Velvet · Vintage",
+            primary: Color(red: 0.549, green: 0.263, blue: 0.314),
+            secondary: Color(red: 0.675, green: 0.400, blue: 0.447),
+            warmAccent: Color(red: 0.769, green: 0.651, blue: 0.463),
+            pageBgTop: adaptiveColor(light: (0.980, 0.961, 0.953), dark: (0.122, 0.086, 0.094)),
+            pageBgBottom: adaptiveColor(light: (0.941, 0.894, 0.886), dark: (0.094, 0.067, 0.075)),
+            cardBackground: adaptiveColor(light: (1.000, 0.992, 0.988), dark: (0.165, 0.122, 0.129)),
+            cardBorder: adaptiveColor(light: (0.898, 0.831, 0.824), dark: (0.310, 0.205, 0.220))
         ),
         // 9. 羊绒雾灰（高级清雅拼色）：丝绸羊绒银灰 × 柔雾香槟金
         DailyPalette(
