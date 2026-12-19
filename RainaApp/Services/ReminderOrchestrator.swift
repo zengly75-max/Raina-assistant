@@ -413,40 +413,90 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
 
     // MARK: - 主动消息调度（需求3、5、6）
 
-    /// 安排每日固定主动系统弹窗（每日晨间问候 + 工作日21/22/23点问下班 + 每日23点男友风晚报）
-    public func scheduleDailyProactiveMessages(settings: AppSettings, reportText: String) async {
-        // 0. 每天早上主动系统弹窗：晨间问候 + 确认进食起点（每天都弹，不分周末）
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: ["proactive-morning-greeting"])
-        if settings.enableWakeupMealAsk {
-            await scheduleDailyRepeatingNotification(
-                identifier: "proactive-morning-greeting",
-                title: "☀️ 早安宝贝，起床了吗？",
-                body: "点我看看昨晚睡眠问候，并确认今天的进食起点，我帮你算好 8 小时进食窗～",
-                hour: settings.morningGreetingHour,
-                minute: settings.morningGreetingMinute,
-                settings: settings
-            )
+    /// 安排每日固定主动系统弹窗（未来 7 天按日单次精准调度：晨间问候 + 工作日21/22/23点问下班 + 每日23点男友风晚报）
+    /// 若今日已确认起床或已确认下班，自动跳过今日后续询问，杜绝重复打扰
+    public func scheduleDailyProactiveMessages(
+        settings: AppSettings,
+        reportText: String,
+        isTodayWakeupConfirmed: Bool = false,
+        isTodayWorkOffConfirmed: Bool = false
+    ) async {
+        let cal = Calendar.current
+        let now = Date()
+        let todayStart = cal.startOfDay(for: now)
+
+        // 先彻底清理所有历史及未来待发的晨间/下班主动通知（含旧版 repeats: true 的通知）
+        let pending = await notificationCenter.pendingNotificationRequests()
+        let staleIds = pending.map(\.identifier).filter {
+            $0.hasPrefix("proactive-morning") || $0.hasPrefix("proactive-workoff")
+        }
+        if !staleIds.isEmpty {
+            notificationCenter.removePendingNotificationRequests(withIdentifiers: staleIds)
+        }
+        if isTodayWakeupConfirmed {
+            cancelTodayMorningReminders()
+        }
+        if isTodayWorkOffConfirmed {
+            cancelTodayWorkOffReminders()
         }
 
-        // 1. 仅工作日（周一~周五）21:00 / 22:00 / 23:00 询问下班，周末绝不打扰
-        let workOffIds = (2...6).flatMap { wd in [21, 22, 23].map { "proactive-workoff-\(wd)-\($0)" } }
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: workOffIds)
-        if settings.enableWorkOffAndShowerReminder {
-            for weekday in 2...6 { // 2=周一 ... 6=周五
-                for hour in [21, 22, 23] {
-                    let content = UNMutableNotificationContent()
-                    content.title = "💼 宝贝，\(hour) 点了，下班了吗？"
-                    content.body = "点开确认下班，40 分钟后喊你去洗个热水澡，顺便听你说说今天吃了什么~"
-                    content.categoryIdentifier = "RAINA_REMINDER"
-                    let isMuted = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings)
-                    content.sound = isMuted ? nil : .default
+        let isMuted = SoundAndHapticManager.shared.isDeviceOutputMutedOrSilent(settings: settings)
 
-                    var comps = DateComponents()
-                    comps.weekday = weekday
+        // 0. 未来 7 天晨间问候（按具体日期单次触发；若今日已确认起床/已设首餐则跳过今天）
+        if settings.enableWakeupMealAsk {
+            for dayOffset in 0..<7 {
+                if dayOffset == 0 && isTodayWakeupConfirmed { continue }
+                guard let targetDay = cal.date(byAdding: .day, value: dayOffset, to: todayStart) else { continue }
+                var comps = cal.dateComponents([.year, .month, .day], from: targetDay)
+                comps.hour = settings.morningGreetingHour
+                comps.minute = settings.morningGreetingMinute
+                comps.second = 0
+                guard let fireDate = cal.date(from: comps), fireDate > now else { continue }
+
+                let content = UNMutableNotificationContent()
+                content.title = "☀️ 早安宝贝，起床了吗？"
+                content.body = "点我看看昨晚睡眠问候，并确认今天的进食起点，我帮你算好 \(Int(settings.eatingWindowHours)) 小时进食窗～"
+                content.categoryIdentifier = "RAINA_REMINDER"
+                content.interruptionLevel = .timeSensitive
+                content.sound = isMuted ? nil : .default
+
+                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                let req = UNNotificationRequest(
+                    identifier: "proactive-morning-\(dayKey(for: targetDay))",
+                    content: content,
+                    trigger: trigger
+                )
+                try? await notificationCenter.add(req)
+            }
+        }
+
+        // 1. 未来 7 天内的工作日（周一~周五）21:00 / 22:00 / 23:00 询问下班；若今日已确认下班则彻底跳过今天
+        if settings.enableWorkOffAndShowerReminder {
+            for dayOffset in 0..<7 {
+                if dayOffset == 0 && isTodayWorkOffConfirmed { continue }
+                guard let targetDay = cal.date(byAdding: .day, value: dayOffset, to: todayStart) else { continue }
+                let weekday = cal.component(.weekday, from: targetDay)
+                guard (2...6).contains(weekday) else { continue }
+
+                for hour in [21, 22, 23] {
+                    var comps = cal.dateComponents([.year, .month, .day], from: targetDay)
                     comps.hour = hour
                     comps.minute = 0
-                    let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
-                    let req = UNNotificationRequest(identifier: "proactive-workoff-\(weekday)-\(hour)", content: content, trigger: trigger)
+                    comps.second = 0
+                    guard let fireDate = cal.date(from: comps), fireDate > now else { continue }
+
+                    let content = UNMutableNotificationContent()
+                    content.title = "💼 宝贝，\(hour) 点了，下班了吗？"
+                    content.body = "点开确认下班，\(settings.showerDelayMinutesAfterWorkOff) 分钟后喊你去洗个热水澡，顺便听你说说今天吃了什么~"
+                    content.categoryIdentifier = "RAINA_REMINDER"
+                    content.sound = isMuted ? nil : .default
+
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                    let req = UNNotificationRequest(
+                        identifier: "proactive-workoff-\(dayKey(for: targetDay))-\(hour)",
+                        content: content,
+                        trigger: trigger
+                    )
                     try? await notificationCenter.add(req)
                 }
             }
@@ -466,15 +516,45 @@ public final class ReminderOrchestrator: NSObject, UNUserNotificationCenterDeleg
         }
     }
 
+    /// 立即取消今天剩余的「下班了吗」询问通知（含锁屏未读旧弹窗与旧版周期通知）
+    public func cancelTodayWorkOffReminders() {
+        let today = Date()
+        let key = dayKey(for: today)
+        let weekday = Calendar.current.component(.weekday, from: today)
+        var ids = [21, 22, 23].map { "proactive-workoff-\(key)-\($0)" }
+        ids += [21, 22, 23].map { "proactive-workoff-\(weekday)-\($0)" }
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    /// 立即取消今天的「早安起床了吗 / 起床后问首餐」通知（含锁屏未读旧弹窗与旧版周期通知）
+    public func cancelTodayMorningReminders() {
+        let key = dayKey(for: Date())
+        let ids = [
+            "proactive-morning-\(key)",
+            "proactive-morning-greeting",
+            "proactive-wakeup-meal"
+        ]
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    private func dayKey(for date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        return fmt.string(from: date)
+    }
+
     /// 起床后 30 分钟内询问今日计划用餐时间（需求5）
     public func scheduleWakeupMealAsk(wakeTime: Date, settings: AppSettings) async {
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: ["proactive-wakeup-meal"])
         guard settings.enableWakeupMealAsk else { return }
         let askDate = wakeTime.addingTimeInterval(20 * 60) // 起床后 20 分钟（在 30 分钟窗口内）
         guard askDate > Date() else { return }
         await scheduleLocalNotification(
             identifier: "proactive-wakeup-meal",
             title: "早安，新的一天开始啦 🌤️",
-            body: "检测到你刚起床不久，今天计划几点开始吃第一顿饭呢？告诉我，我帮你计算 8 小时进食窗。",
+            body: "检测到你刚起床不久，今天计划几点开始吃第一顿饭呢？告诉我，我帮你计算 \(Int(settings.eatingWindowHours)) 小时进食窗。",
             triggerDate: askDate,
             settings: settings,
             soundOverride: nil,

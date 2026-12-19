@@ -33,6 +33,14 @@ struct ScheduleListView: View {
                 DailyScheduleDetailView(initialDate: day)
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        CompletedHistoryView()
+                    } label: {
+                        Label("历史已完成", systemImage: "checkmark.seal")
+                            .font(.subheadline)
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         showAddSheet = true

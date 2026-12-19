@@ -22,6 +22,7 @@ struct MorningGreetingSheet: View {
 
                 Button {
                     coordinator.nutritionEngine.setPlannedFirstMeal(time: firstMealTime)
+                    coordinator.markTodayWakeupConfirmed()
                     if let deadline = coordinator.nutritionEngine.todayPlan().eatingWindowDeadline(windowHours: coordinator.store.settings.eatingWindowHours) {
                         Task {
                             await coordinator.reminderOrchestrator.scheduleEatingWindowDeadlineReminder(
@@ -32,13 +33,26 @@ struct MorningGreetingSheet: View {
                     }
                     dismiss()
                 } label: {
-                    Text("✅ 确认进食起点（即刻安排 8h 窗）")
+                    Text("✅ 确认进食起点（即刻安排 \(Int(coordinator.store.settings.eatingWindowHours))h 窗）")
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(RainaTheme.primary)
+
+                Button {
+                    coordinator.markTodayWakeupConfirmed()
+                    coordinator.showToast("☀️ 早安！已标记起床，今日不再重复询问", durationSeconds: 4.0)
+                    dismiss()
+                } label: {
+                    Text("☀️ 我已经起床啦（暂不定首餐，今日不再问）")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.bordered)
+                .tint(RainaTheme.sageGreen)
 
                 HStack {
                     Text("自定义推迟")

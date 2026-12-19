@@ -10,23 +10,23 @@ struct SettingsView: View {
 
         NavigationStack {
             Form {
-                Section("🎨 卡通手账皮肤（16 套高级奶油色 · 自动轮换或手动切换）") {
+                Section("🎨 高级格调主题（9 套时尚拼色 · 自动轮换或手动切换）") {
                     Picker("当前主题皮肤", selection: $store.settings.manualThemeIndex) {
-                        Text("✨ 自动每日轮换（16天不重复）").tag(Int?.none)
+                        Text("✨ 自动每日轮换（9天不重复）").tag(Int?.none)
                         ForEach(RainaTheme.allPalettes) { p in
-                            Text("\(p.mascot) \(p.id + 1). \(p.name)").tag(Int?.some(p.id))
+                            Text("\(p.emoji) \(p.id + 1). \(p.name)").tag(Int?.some(p.id))
                         }
                     }
                     .onChange(of: store.settings.manualThemeIndex) { _, newIdx in
                         RainaTheme.manualOverrideIndex = newIdx
                         store.saveSettings()
                         let p = RainaTheme.todayPalette
-                        coordinator.showToast("\(p.mascot) 已切换皮肤：\(p.name)", durationSeconds: 4.0)
+                        coordinator.showToast("\(p.emoji) 已切换主题：\(p.name)", durationSeconds: 4.0)
                     }
 
-                    // 16 套高级卡通萌宠一键点选色板
+                    // 9 套时尚拼色一键点选双色圆环色板
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             ForEach(RainaTheme.allPalettes) { p in
                                 let isCurrent = RainaTheme.todayPalette.id == p.id
                                 Button {
@@ -34,21 +34,31 @@ struct SettingsView: View {
                                     RainaTheme.manualOverrideIndex = p.id
                                     store.saveSettings()
                                 } label: {
-                                    VStack(spacing: 4) {
+                                    VStack(spacing: 5) {
                                         ZStack {
+                                            // 时尚双拼色圆盘（主色 + 拼色点缀）
                                             Circle()
-                                                .fill(p.primary.opacity(0.22))
-                                                .frame(width: 34, height: 34)
-                                            Text(p.mascot)
-                                                .font(.system(size: 18))
+                                                .fill(
+                                                    LinearGradient(
+                                                        colors: [p.primary, p.warmAccent],
+                                                        startPoint: .topLeading,
+                                                        endPoint: .bottomTrailing
+                                                    )
+                                                )
+                                                .frame(width: 36, height: 36)
+                                            Circle()
+                                                .fill(p.cardBackground)
+                                                .frame(width: 24, height: 24)
+                                            Text(p.emoji)
+                                                .font(.system(size: 13))
                                         }
                                         .overlay(
                                             Circle()
                                                 .stroke(isCurrent ? p.primary : Color.clear, lineWidth: 2)
-                                                .padding(-2)
+                                                .padding(-3)
                                         )
                                         Text(p.name)
-                                            .font(.system(size: 10))
+                                            .font(.system(size: 10, weight: isCurrent ? .semibold : .regular))
                                             .foregroundStyle(isCurrent ? p.primary : .secondary)
                                     }
                                 }
@@ -56,6 +66,7 @@ struct SettingsView: View {
                             }
                         }
                         .padding(.vertical, 6)
+                        .padding(.horizontal, 2)
                     }
                 }
 
@@ -267,7 +278,7 @@ struct SettingsView: View {
                     HStack {
                         Text("当前版本")
                         Spacer()
-                        Text("v6.3 · 日历与系统闹钟全入口同步版")
+                        Text("v6.4 · 9套高格调拼色 & 精准热量历史版")
                             .foregroundStyle(.secondary)
                     }
                     HStack {

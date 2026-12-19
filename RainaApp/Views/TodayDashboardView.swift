@@ -33,23 +33,23 @@ struct TodayDashboardView: View {
                             .foregroundStyle(.secondary)
                         Spacer()
                         Menu {
-                            Button("✨ 恢复每日自动轮换（16天不重复）") {
+                            Button("✨ 恢复每日自动轮换（9天不重复）") {
                                 coordinator.store.settings.manualThemeIndex = nil
                                 RainaTheme.manualOverrideIndex = nil
                                 coordinator.store.saveSettings()
-                                coordinator.showToast("🎨 已恢复 16 天自动换肤：\(RainaTheme.todayPalette.name)", durationSeconds: 4.0)
+                                coordinator.showToast("🎨 已恢复 9 天自动换肤：\(RainaTheme.todayPalette.name)", durationSeconds: 4.0)
                             }
                             Divider()
                             ForEach(RainaTheme.allPalettes) { p in
-                                Button("\(p.mascot) \(p.id + 1). \(p.name)") {
+                                Button("\(p.emoji) \(p.id + 1). \(p.name)") {
                                     coordinator.store.settings.manualThemeIndex = p.id
                                     RainaTheme.manualOverrideIndex = p.id
                                     coordinator.store.saveSettings()
-                                    coordinator.showToast("\(p.mascot) 已切换皮肤：\(p.name)", durationSeconds: 4.0)
+                                    coordinator.showToast("\(p.emoji) 已切换主题：\(p.name)", durationSeconds: 4.0)
                                 }
                             }
                         } label: {
-                            Text("\(RainaTheme.todayPalette.mascot) \(RainaTheme.todayPalette.name) ▾")
+                            Text("\(RainaTheme.todayPalette.emoji) \(RainaTheme.todayPalette.name) ▾")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(RainaTheme.primary)
                         }
@@ -61,13 +61,20 @@ struct TodayDashboardView: View {
                     // 今日公历 · 星期 · 农历 · 二十四节气 · 老黄历宜忌卡片
                     dailyAlmanacCard
 
-                    // 睡眠 & 8小时进食窗摘要卡片
+                    // 睡眠 & 8小时进食窗摘要卡片（点击分别直达睡眠统计 / 热量统计）
                     HStack(spacing: 12) {
                         sleepSummaryCard
+                            .contentShape(RoundedRectangle(cornerRadius: 16))
                             .onTapGesture {
-                                coordinator.shouldShowMorningGreetingModal = true
+                                SoundAndHapticManager.shared.triggerLightHaptic()
+                                coordinator.openHealthSection(.sleepStats)
                             }
                         eatingWindowCard
+                            .contentShape(RoundedRectangle(cornerRadius: 16))
+                            .onTapGesture {
+                                SoundAndHapticManager.shared.triggerLightHaptic()
+                                coordinator.openHealthSection(.calorieStats)
+                            }
                     }
 
                     // 全时段智能状态栏：09-21上班中 / 21后努力加班 / 确认下班后花样放松 / 23点后夜深了+饼图简洁晚报
@@ -180,26 +187,38 @@ struct TodayDashboardView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(
-                colors: [RainaTheme.primary.opacity(0.10), RainaTheme.sand.opacity(0.08)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: RoundedRectangle(cornerRadius: 16)
-        )
+        .background(RainaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(RainaTheme.primary.opacity(0.18), lineWidth: 1)
+                .stroke(RainaTheme.cardBorder, lineWidth: 1)
         )
+        .overlay(alignment: .leading) {
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: [RainaTheme.primary, RainaTheme.warmAccent],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: 3.5)
+                .padding(.vertical, 14)
+                .padding(.leading, 4)
+        }
     }
 
     private var sleepSummaryCard: some View {
         let latestSleep = coordinator.store.sleepSummaries.first
         return VStack(alignment: .leading, spacing: 6) {
-            Label("昨晚睡眠", systemImage: "bed.double.fill")
-                .font(.caption.bold())
-                .foregroundStyle(RainaTheme.secondary)
+            HStack {
+                Label("昨晚睡眠", systemImage: "bed.double.fill")
+                    .font(.caption.bold())
+                    .foregroundStyle(RainaTheme.secondary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
             if let sleep = latestSleep {
                 Text(String(format: "%.1f 小时", Double(sleep.totalSleepMinutes) / 60.0))
                     .font(.title2.bold())
@@ -210,14 +229,18 @@ struct TodayDashboardView: View {
                 Text("暂无数据")
                     .font(.headline)
                     .foregroundStyle(.secondary)
-                Text("点击健康页检测夜间静止睡眠")
+                Text("点击查看睡眠统计与检测")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(RainaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(RainaTheme.cardBorder, lineWidth: 1)
+        )
     }
 
     private var isWeekendToday: Bool {
@@ -231,9 +254,15 @@ struct TodayDashboardView: View {
         let intake = coordinator.nutritionEngine.totalCalories(on: Date())
         let windowHoursInt = Int(coordinator.store.settings.eatingWindowHours)
         return VStack(alignment: .leading, spacing: 6) {
-            Label("\(windowHoursInt)h 进食窗", systemImage: "fork.knife")
-                .font(.caption.bold())
-                .foregroundStyle(RainaTheme.sageGreen)
+            HStack {
+                Label("\(windowHoursInt)h 进食窗", systemImage: "fork.knife")
+                    .font(.caption.bold())
+                    .foregroundStyle(RainaTheme.sageGreen)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
             if let deadline {
                 Text("截止 \(formatTime(deadline))")
                     .font(.title2.bold())
@@ -248,7 +277,11 @@ struct TodayDashboardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(RainaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(RainaTheme.cardBorder, lineWidth: 1)
+        )
     }
 
     private var workOffCard: some View {
@@ -306,7 +339,11 @@ struct TodayDashboardView: View {
                         .background(RainaTheme.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                 }
                 .padding()
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                .background(RainaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(RainaTheme.cardBorder, lineWidth: 1)
+                )
             )
         }
 
@@ -336,7 +373,11 @@ struct TodayDashboardView: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding()
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                .background(RainaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(RainaTheme.cardBorder, lineWidth: 1)
+                )
             )
         }
 
@@ -387,7 +428,11 @@ struct TodayDashboardView: View {
                 }
             }
             .padding()
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+            .background(RainaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(RainaTheme.cardBorder, lineWidth: 1)
+            )
         )
     }
 
@@ -405,6 +450,17 @@ struct TodayDashboardView: View {
                 Label("今日日程 (\(items.count))", systemImage: "checklist")
                     .font(.headline)
                 Spacer()
+                NavigationLink {
+                    CompletedHistoryView()
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("历史已完成")
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(RainaTheme.primary)
+                }
             }
             if items.isEmpty {
                 Text("今天暂无日程，点击右下角麦克风说出安排吧~")
@@ -658,7 +714,7 @@ struct TodayDashboardView: View {
                     }
                     .padding(.vertical, 5)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.secondarySystemBackground))
+                    .background(RainaTheme.cardBackground)
                     .offset(x: swipedOverdueItemId == item.id ? -74 : 0)
                     .overlay(alignment: .trailing) {
                         if swipedOverdueItemId == item.id {
@@ -702,7 +758,11 @@ struct TodayDashboardView: View {
             }
         }
         .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(RainaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(RainaTheme.cardBorder, lineWidth: 1)
+        )
     }
 
     private var dailyReportPreviewCard: some View {

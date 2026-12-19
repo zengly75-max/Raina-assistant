@@ -16,6 +16,12 @@ public struct PendingVoiceScheduleDraft: Identifiable {
     public var items: [ScheduleItem]
 }
 
+/// 健康页快捷定位区域（主页点击睡眠/热量卡片跳转用）
+public enum HealthSectionTarget: String, Equatable {
+    case sleepStats
+    case calorieStats
+}
+
 /// Raina 中央协调器：串联离线语音、日程冲突、提醒、健康与饮食（需求1-8）
 @Observable
 public final class RainaAssistantCoordinator {
@@ -72,10 +78,21 @@ public final class RainaAssistantCoordinator {
     public var pendingStartActionItem: ScheduleItem?
     /// 语音识别后的预填表单草稿（供用户核对/微调闹钟、震动、提前分钟、重复后再正式创建）
     public var pendingVoiceDraft: PendingVoiceScheduleDraft?
-    /// 每日状态版本号（喝水打卡 / 进食完成切换时递增以即时刷新界面）
+    /// 每日状态版本号（喝水打卡 / 进食完成 / 起床 / 下班切换时递增以即时刷新界面）
     public var dailyStatusVersion: Int = 0
+    /// 当前激活的底部 Tab（0今日 / 1日程 / 2健康饮食 / 3设置）
+    public var selectedTab: Int = 0
+    /// 跳转健康页时自动滚动定位的目标区域（睡眠统计 / 热量统计）
+    public var healthSectionTarget: HealthSectionTarget?
     /// 保留兼容字段
     public var shouldShowWakeupMealPrompt: Bool = false
+
+    /// 从主页卡片一键跳转到健康饮食页的指定统计模块
+    @MainActor
+    public func openHealthSection(_ target: HealthSectionTarget) {
+        healthSectionTarget = target
+        selectedTab = 2
+    }
 
     public init(store: LocalDataStore = LocalDataStore()) {
         self.store = store
@@ -142,11 +159,17 @@ public final class RainaAssistantCoordinator {
                 return
             }
             if identifier.contains("morning") || identifier.contains("wakeup") {
-                self.shouldShowMorningGreetingModal = true
+                if !self.isTodayWakeupConfirmed {
+                    self.shouldShowMorningGreetingModal = true
+                } else {
+                    Task { @MainActor in
+                        self.openHealthSection(.sleepStats)
+                    }
+                }
             } else if identifier.contains("shower") || identifier.contains("23pm") {
                 self.shouldShowBathReportModal = true
             } else if identifier.contains("workoff") {
-                if !self.isTodayAllMealsConfirmed {
+                if !self.isTodayWorkOffConfirmed && !self.isTodayAllMealsConfirmed {
                     self.shouldShowEveningCaloriePrompt = true
                 }
             }
@@ -172,10 +195,10 @@ public final class RainaAssistantCoordinator {
     @MainActor
     private func checkAutoPresentMorningOrEveningModal() {
         let hour = Calendar.current.component(.hour, from: Date())
-        let todayKey = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .none)
+        let todayKey = Self.todayDateKey()
         if store.settings.enableWakeupMealAsk,
            (5...12).contains(hour),
-           nutritionEngine.todayPlan().plannedFirstMealTime == nil {
+           !isTodayWakeupConfirmed {
             shouldShowMorningGreetingModal = true
         } else if store.settings.enableDailyReport23PM,
                   hour >= 22,
@@ -236,12 +259,11 @@ public final class RainaAssistantCoordinator {
             store.sleepSummaries = summaries
             store.saveSleepSummaries()
 
+            // 仅在今日尚未确认起床/未设置首餐时，才安排一次起床后 20 分钟问首餐通知
             if let todaySleep = summaries.first,
-               nutritionEngine.todayPlan().plannedFirstMealTime == nil {
-                shouldShowMorningGreetingModal = true
-                if let wake = todaySleep.wakeTime {
-                    await reminderOrchestrator.scheduleWakeupMealAsk(wakeTime: wake, settings: store.settings)
-                }
+               !isTodayWakeupConfirmed,
+               let wake = todaySleep.wakeTime {
+                await reminderOrchestrator.scheduleWakeupMealAsk(wakeTime: wake, settings: store.settings)
             }
         }
     }
@@ -253,7 +275,12 @@ public final class RainaAssistantCoordinator {
             scheduleManager: scheduleManager,
             nutritionEngine: nutritionEngine
         )
-        await reminderOrchestrator.scheduleDailyProactiveMessages(settings: store.settings, reportText: report)
+        await reminderOrchestrator.scheduleDailyProactiveMessages(
+            settings: store.settings,
+            reportText: report,
+            isTodayWakeupConfirmed: isTodayWakeupConfirmed,
+            isTodayWorkOffConfirmed: isTodayWorkOffConfirmed
+        )
         // 如果当天已有进食起点，修改进食窗小时数后也自动重算并刷新停止进食提醒
         if let deadline = nutritionEngine.todayPlan().eatingWindowDeadline(windowHours: store.settings.eatingWindowHours) {
             await reminderOrchestrator.scheduleEatingWindowDeadlineReminder(deadline: deadline, settings: store.settings)
@@ -376,16 +403,19 @@ public final class RainaAssistantCoordinator {
 
         case .setPlannedFirstMeal(let time, let note):
             nutritionEngine.setPlannedFirstMeal(time: time, note: note)
-            shouldShowWakeupMealPrompt = false
+            markTodayWakeupConfirmed()
             if let deadline = nutritionEngine.todayPlan().eatingWindowDeadline(windowHours: store.settings.eatingWindowHours) {
                 await reminderOrchestrator.scheduleEatingWindowDeadlineReminder(deadline: deadline, settings: store.settings)
                 let fmt = DateFormatter()
                 fmt.dateFormat = "HH:mm"
-                assistantFeedback = "已记录今日计划首餐时间 \(fmt.string(from: time))，8 小时进食窗预计截止到 \(fmt.string(from: deadline))。"
+                assistantFeedback = "已记录今日计划首餐时间 \(fmt.string(from: time))，\(Int(store.settings.eatingWindowHours)) 小时进食窗预计截止到 \(fmt.string(from: deadline))。"
             }
 
         case .logMeal(let mealType, let foodDesc, let timestamp):
             let record = nutritionEngine.logMeal(mealType: mealType, foodDescription: foodDesc, timestamp: timestamp)
+            if Calendar.current.isDateInToday(timestamp) {
+                markTodayWakeupConfirmed()
+            }
             if let deadline = nutritionEngine.todayPlan(for: timestamp).eatingWindowDeadline(windowHours: store.settings.eatingWindowHours) {
                 await reminderOrchestrator.scheduleEatingWindowDeadlineReminder(deadline: deadline, settings: store.settings)
             }
@@ -660,12 +690,43 @@ public final class RainaAssistantCoordinator {
         }
     }
 
+    public static func todayDateKey(for date: Date = Date()) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        return fmt.string(from: date)
+    }
+
+    /// 今日是否已确认起床（点过晨间确认 / 已设首餐 / 已记第一餐，均视为已起床，当天不再反复询问）
+    public var isTodayWakeupConfirmed: Bool {
+        let _ = dailyStatusVersion
+        let todayKey = Self.todayDateKey()
+        if UserDefaults.standard.string(forKey: "raina_wakeup_confirmed_day") == todayKey {
+            return true
+        }
+        let plan = nutritionEngine.todayPlan()
+        return plan.plannedFirstMealTime != nil || plan.actualFirstMealTime != nil
+    }
+
+    /// 今日是否已确认下班
+    public var isTodayWorkOffConfirmed: Bool {
+        let _ = dailyStatusVersion
+        return store.workOffRecords.contains { Calendar.current.isDateInToday($0.date) }
+    }
+
+    /// 标记今日已起床：立刻取消今天剩余的早安起床与首餐询问推送，杜绝重复打扰
+    @MainActor
+    public func markTodayWakeupConfirmed() {
+        UserDefaults.standard.set(Self.todayDateKey(), forKey: "raina_wakeup_confirmed_day")
+        shouldShowMorningGreetingModal = false
+        shouldShowWakeupMealPrompt = false
+        dailyStatusVersion += 1
+        reminderOrchestrator.cancelTodayMorningReminders()
+    }
+
     /// 今日是否已确认「完成全部进食」（确认后当天不再反复弹窗询问今天吃了什么）
     public var isTodayAllMealsConfirmed: Bool {
         let _ = dailyStatusVersion
-        let fmt = DateFormatter()
-        fmt.dateFormat = "yyyy-MM-dd"
-        let todayKey = fmt.string(from: Date())
+        let todayKey = Self.todayDateKey()
         return UserDefaults.standard.string(forKey: "raina_all_meals_done_day") == todayKey
     }
 
@@ -726,11 +787,21 @@ public final class RainaAssistantCoordinator {
         store.workOffRecords.removeAll { Calendar.current.isDate($0.date, inSameDayAs: record.date) }
         store.workOffRecords.insert(record, at: 0)
         store.saveWorkOffRecords()
+        dailyStatusVersion += 1
+
+        // 立刻取消今天剩余的 21/22/23 点「下班了吗」定时询问通知
+        reminderOrchestrator.cancelTodayWorkOffReminders()
 
         let report = DailyReportGenerator.generateTodayReport(
             store: store,
             scheduleManager: scheduleManager,
             nutritionEngine: nutritionEngine
+        )
+        await reminderOrchestrator.scheduleDailyProactiveMessages(
+            settings: store.settings,
+            reportText: report,
+            isTodayWakeupConfirmed: isTodayWakeupConfirmed,
+            isTodayWorkOffConfirmed: true
         )
         await reminderOrchestrator.scheduleShowerReminder(workOffRecord: record, reportText: report, settings: store.settings)
         if !isTodayAllMealsConfirmed {
@@ -738,7 +809,7 @@ public final class RainaAssistantCoordinator {
         }
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
-        assistantFeedback = "辛苦啦宝贝！已记录 \(fmt.string(from: time)) 下班，将在 \(fmt.string(from: record.showerReminderTime)) 提醒你洗澡并送上男友风晚报。"
+        assistantFeedback = "辛苦啦宝贝！已记录 \(fmt.string(from: time)) 下班，今日不再重复询问下班，将在 \(fmt.string(from: record.showerReminderTime)) 提醒你洗澡并送上男友风晚报。"
     }
 
     // MARK: - 应用语音设置修改（需求8）

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(RainaAssistantCoordinator.self) private var coordinator
-    @State private var selectedTab = 0
     @State private var showVoiceSheet = false
     @State private var isHoldingToSpeak = false
     @State private var isCancellingVoice = false
@@ -15,7 +14,7 @@ struct ContentView: View {
         let _ = coordinator.store.settings.manualThemeIndex
 
         ZStack(alignment: .bottom) {
-            TabView(selection: $selectedTab) {
+            TabView(selection: $bindableCoordinator.selectedTab) {
                 TodayDashboardView()
                     .tabItem {
                         Label("今日", systemImage: "sun.max.fill")
@@ -125,7 +124,7 @@ struct ContentView: View {
             }
 
             // 设置页自动隐藏悬浮语音条，绝不遮挡设置项与底部操作
-            if selectedTab != 3 {
+            if coordinator.selectedTab != 3 {
             VStack(spacing: 10) {
                 // 松手后弹出：可随时编辑修改识别文字再确认执行
                 if showEditableConfirmBar && !isHoldingToSpeak {
